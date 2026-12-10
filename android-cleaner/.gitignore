@@ -1,0 +1,7 @@
+__pycache__/
+build/
+platform-tools/
+AssistenteLimpezaAndroid.spec
+tools/
+build-tools.zip
+build-tools-extracted/

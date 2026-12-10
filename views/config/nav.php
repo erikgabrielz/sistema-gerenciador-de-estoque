@@ -11,6 +11,9 @@
         "email" => ["/configuracoes/email", "E-mail", "Envio do link de nova senha", '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
         "backup" => ["/configuracoes/backup", "Backup", "Cópia do banco de dados", '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/>']
     ];
+    if(isset($_SESSION['level']) && (int) $_SESSION['level'] === 1){
+        $settingsMenu["modulos"] = ["/configuracoes/modulos", "Módulos e acessos", "Ativar módulos nas contas", '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h8M8 13h5"/>'];
+    }
 ?>
 <nav class="settings-nav" aria-label="Seções das configurações">
     <?php foreach($settingsMenu as $key => $item): ?>

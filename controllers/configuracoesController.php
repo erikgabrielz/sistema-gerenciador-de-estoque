@@ -225,6 +225,86 @@
         public function impressao(){ $this->section("impressao", "config/config_print", "Impressão"); }
         public function estoque(){ $this->section("estoque", "config/config_stock", "Estoque e cadastros"); }
 
+        public function modulos(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            if(!isset($_SESSION['level']) || (int) $_SESSION['level'] !== 1){
+                $this->flash("error", "Somente o administrador pode gerenciar os módulos.", "/configuracoes");
+            }
+
+            if(empty($_SESSION['module_access_csrf'])){
+                $_SESSION['module_access_csrf'] = bin2hex(random_bytes(32));
+            }
+
+            $access = new ModuleAccess();
+            $data = [
+                "users" => $access->usersWithAndroidAccess(),
+                "csrfToken" => $_SESSION['module_access_csrf'],
+                "title" => "Módulos - ".APP_NAME
+            ];
+            $this->loadView("config/config_modules", $data);
+        }
+
+        public function salvarModuloAndroid(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            if(!isset($_SESSION['level']) || (int) $_SESSION['level'] !== 1){
+                $this->flash("error", "Somente o administrador pode gerenciar os módulos.", "/configuracoes");
+            }
+            if($_SERVER['REQUEST_METHOD'] !== "POST"
+                || !isset($_POST['csrf_token'])
+                || !is_string($_POST['csrf_token'])
+                || $_POST['csrf_token'] === ""
+                || empty($_SESSION['module_access_csrf'])
+                || !hash_equals($_SESSION['module_access_csrf'], $_POST['csrf_token'])){
+                $this->flash("error", "A solicitação expirou. Atualize a página e tente novamente.", "/configuracoes/modulos");
+            }
+
+            $userId = isset($_POST['user_id']) ? filter_var($_POST['user_id'], FILTER_VALIDATE_INT) : false;
+            if(!$userId || $userId < 1){
+                $this->flash("error", "Conta inválida.", "/configuracoes/modulos");
+            }
+
+            $access = new ModuleAccess();
+            if(!$access->userExists($userId)){
+                $this->flash("error", "Conta não encontrada.", "/configuracoes/modulos");
+            }
+
+            $action = isset($_POST['action']) && is_string($_POST['action']) ? $_POST['action'] : "";
+            if($action === "release_device"){
+                $released = $access->releaseDevice($userId);
+                $this->flash(
+                    "success",
+                    $released ? "Vínculo removido. A conta já pode ser ativada em outro computador." : "Esta conta não tinha um computador vinculado.",
+                    "/configuracoes/modulos"
+                );
+            }
+
+            $expiresOn = isset($_POST['expires_on']) && is_string($_POST['expires_on'])
+                ? trim($_POST['expires_on'])
+                : "";
+            $expiresAt = null;
+            if($expiresOn !== ""){
+                $date = DateTime::createFromFormat("!Y-m-d", $expiresOn);
+                if(!$date || $date->format("Y-m-d") !== $expiresOn){
+                    $this->flash("error", "Informe uma data de vencimento válida.", "/configuracoes/modulos");
+                }
+                $expiresAt = $date->format("Y-m-d")." 23:59:59";
+            }
+
+            $active = isset($_POST['active']) && $_POST['active'] === "1";
+            $access->setAndroidAccess($userId, $active, $expiresAt, $_SESSION['id']);
+            $this->flash(
+                "success",
+                $active ? "Acesso ao módulo salvo." : "Acesso ao módulo desativado.",
+                "/configuracoes/modulos"
+            );
+        }
+
         private function section($name, $view, $title){
             if(!$this->validLogin()){
                 header("Location: /login");
@@ -251,7 +331,7 @@
                     "toggle" => ["budget_default"]
                 ],
                 "mensagens" => [
-                    "text" => array_map(function($status){ return "msg_".$status; }, array_keys(ORDER_STATUS)),
+                    "text" => array_merge(array_map(function($status){ return "msg_".$status; }, array_keys(ORDER_STATUS)), ["msg_alteracao", "msg_via"]),
                     "number" => [],
                     "toggle" => []
                 ],
@@ -398,7 +478,20 @@
                 exit();
             }
 
-            echo json_encode(WhatsApp::status($_SESSION['id']));
+            $status = WhatsApp::status($_SESSION['id']);
+
+            // Primeira vez que o WhatsApp da loja conecta: já liga o envio automático
+            // (quem nunca mexeu na opção quer que as mensagens saiam; dá para desligar depois)
+            if(isset($status['status']) && $status['status'] == "conectado"){
+                $setting = new Setting();
+
+                if(!$setting->isSaved($_SESSION['id'], "wa_enabled")){
+                    $setting->save($_SESSION['id'], ["wa_enabled" => "1"]);
+                    $status['auto_enabled'] = true;
+                }
+            }
+
+            echo json_encode($status);
         }
 
         public function salvarWhatsapp(){
@@ -409,7 +502,7 @@
 
             $values = ["wa_enabled" => isset($_POST['wa_enabled']) ? "1" : "0"];
 
-            foreach(array_keys(ORDER_STATUS) as $status){
+            foreach(array_merge(array_keys(ORDER_STATUS), ["alteracao", "via"]) as $status){
                 $values[WhatsApp::autoKey($status)] = isset($_POST[WhatsApp::autoKey($status)]) ? "1" : "0";
             }
 

@@ -49,8 +49,9 @@ class Session {
         return fs.existsSync(path.join(this.dir, "creds.json"));
     }
 
-    async start() {
-        if (["conectando", "qr", "conectado"].includes(this.state.status)) return;
+    // force: reconexão automática (o status já está "conectando" nesse caso)
+    async start(force = false) {
+        if (!force && ["conectando", "qr", "conectado"].includes(this.state.status)) return;
         clearTimeout(this.retryTimer);
         this.set({ status: "conectando", qr: null, error: null });
 
@@ -117,7 +118,9 @@ class Session {
 
                 log(`Loja ${this.id}: conexão caiu (código ${code}). Reconectando...`);
                 this.set({ status: "conectando", qr: null });
-                this.retryTimer = setTimeout(() => this.start().catch((e) => this.fail(e)), 3000);
+                // 515 = o WhatsApp pede para reiniciar logo depois de ler o QR code: reconecta na hora
+                const delay = code === DisconnectReason.restartRequired ? 500 : 3000;
+                this.retryTimer = setTimeout(() => this.start(true).catch((e) => this.fail(e)), delay);
             }
         });
     }
@@ -133,7 +136,7 @@ class Session {
     fail(error) {
         log(`Loja ${this.id}: erro -`, error?.message || error);
         this.set({ status: "desconectado", error: String(error?.message || error) });
-        this.retryTimer = setTimeout(() => this.start().catch((e) => this.fail(e)), 15000);
+        this.retryTimer = setTimeout(() => this.start(true).catch((e) => this.fail(e)), 15000);
     }
 
     async logout() {

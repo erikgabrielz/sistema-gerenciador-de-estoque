@@ -18,6 +18,7 @@
                 <button type="button" class="chip" data-status="<?php echo $key; ?>"><?php echo $label; ?> <span class="chip-count" id="count-<?php echo $key; ?>">0</span></button>
             <?php endforeach; ?>
             <button type="button" class="chip chip-late" data-status="late">Atrasadas <span class="chip-count" id="count-late">0</span></button>
+            <button type="button" class="chip chip-warranty" data-status="warranty" title="Retornos em garantia em aberto">Garantia <span class="chip-count" id="count-warranty">0</span></button>
         </div>
     </article>
 

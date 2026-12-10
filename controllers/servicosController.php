@@ -96,6 +96,15 @@
                 $whatsapp = new WhatsApp();
                 $sent = $whatsapp->notifyOrder($order_id, $_SESSION['id']);
 
+                // Via do cliente para conferir e assinar
+                $copy = $whatsapp->sendCopy($order_id, $_SESSION['id'], true);
+                if($copy !== null){
+                    $sent = $sent === null ? $copy : $sent;
+                    if(!$copy['ok'] && $sent['ok']){
+                        $sent = $copy;
+                    }
+                }
+
                 $hint = $data['status'] == "aguardando_aprovacao" && ($sent === null || !$sent['ok']) ? " Envie o link pelo WhatsApp para o cliente aprovar o orçamento." : "";
 
                 $_SESSION['message'] = [
@@ -188,6 +197,8 @@
                 exit();
             }
 
+            $before = $current[0];
+
             if($order->save($data, $id)){
                 $orderPart = new OrderPart();
                 $orderPart->replace($id, $this->getFormParts(), $this->getFormExtraParts());
@@ -198,9 +209,24 @@
                 }
                 $orderPhoto->upload($id, isset($_FILES['photos']) ? $_FILES['photos'] : []);
 
+                $text = "O.S #".$id." atualizada!";
+                $whatsapp = new WhatsApp();
+
+                // Novo orçamento: volta para o cliente aprovar e manda a mensagem de orçamento
+                if(isset($_POST['new_budget']) && $order->requestNewBudget($id)){
+                    $text = "Novo orçamento da O.S #".$id." enviado para aprovação do cliente.".WhatsApp::feedback($whatsapp->notifyOrder($id, $_SESSION['id']));
+                }elseif(isset($_POST['notify_changes'])){
+                    $changes = $this->describeChanges($before, $data);
+
+                    if(!empty($changes)){
+                        $sent = $whatsapp->notifyChanges($id, $_SESSION['id'], $changes);
+                        $text .= $sent === null ? "" : ($sent['ok'] ? " O cliente foi avisado das alterações no WhatsApp." : " WhatsApp não enviado: ".$sent['error']);
+                    }
+                }
+
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "Operação realizada com sucesso!"
+                    "text" => $text
                 ];
             }
 
@@ -321,6 +347,9 @@
                 "parts" => $orderPart->getByOrder($id),
                 "photos" => $photos,
                 "history" => $order->getHistory($id),
+                "returns" => $order->warrantyReturns($id),
+                "signature" => $this->signatureSummary($order, $result[0], $orderPart->getByOrder($id)),
+                "deny_reasons" => Order::WARRANTY_DENY_REASONS,
                 "whatsapp" => (new WhatsApp())->byOrder($id),
                 "checklist_items" => Setting::checklistItemsFor(json_decode((string) $result[0]['checklist'], true))
             ]);
@@ -396,11 +425,208 @@
 
             $orderPart = new OrderPart();
             $data['parts'] = $orderPart->getByOrder($id);
+
+            $signature = $order->getSignature($id);
+            $data['signature'] = $signature ?: null;
+            $data['signatureValid'] = $signature ? hash_equals($signature['hash'], Order::signatureHash($data['order'], $data['parts'])) : true;
             $data['title'] = "O.S #".$id." - ".APP_NAME;
             $this->loadView("orders/print_order", $data);
         }
 
         // Itens do estoque para o seletor de peças
+        // Assinatura para o modal de detalhes (sem a imagem inteira se não precisar)
+        private function signatureSummary($order, $item, $parts){
+            $signature = $order->getSignature($item['id']);
+
+            if(!$signature){
+                return null;
+            }
+
+            return [
+                "name" => $signature['name'],
+                "created" => $signature['created'],
+                "ip" => $signature['ip'],
+                "image" => $signature['image'],
+                "code" => strtoupper(substr($signature['hash'], 0, 12)),
+                "valid" => hash_equals($signature['hash'], Order::signatureHash($item, $parts))
+            ];
+        }
+
+        // Manda a via do cliente (link para ver, salvar e assinar) pelo WhatsApp automático
+        public function enviarVia($id = ""){
+            header("Content-Type: application/json; charset=utf-8");
+
+            if(!$this->validLogin() || empty($id)){
+                echo json_encode(["ok" => false, "error" => "Sessão expirada."]);
+                exit();
+            }
+
+            $whatsapp = new WhatsApp();
+            $result = $whatsapp->sendCopy((int) $id, $_SESSION['id']);
+
+            echo json_encode($result === null ? ["ok" => false, "error" => "manual"] : $result);
+        }
+
+        // Apaga a assinatura para o cliente assinar de novo (ex.: O.S alterada depois)
+        public function apagarAssinatura($id = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $order = new Order();
+
+            if($order->deleteSignature((int) $id)){
+                $this->flash("success", "Assinatura da O.S #".(int) $id." removida. Envie a via de novo para o cliente assinar.");
+            }
+
+            $this->flash("error", "Esta O.S não tem assinatura.");
+        }
+
+        // O que mudou na O.S e interessa ao cliente (prazo, valor, serviço)
+        private function describeChanges($before, $after){
+            $changes = [];
+            $date = function($value){ return $value ? date("d/m/Y", strtotime($value)) : "sem data"; };
+            $money = function($value){ return "R$ ".number_format((float) $value, 2, ",", "."); };
+
+            $oldDeadline = empty($before['deadline']) ? null : substr($before['deadline'], 0, 10);
+            $newDeadline = empty($after['deadline']) ? null : substr($after['deadline'], 0, 10);
+
+            if($oldDeadline !== $newDeadline && $newDeadline !== null){
+                $changes[] = "Nova previsão de entrega: ".$date($newDeadline).($oldDeadline ? " (antes ".$date($oldDeadline).")" : "");
+            }
+
+            if(round((float) $before['price'], 2) != round((float) $after['price'], 2)){
+                $changes[] = "Valor do serviço: ".$money($after['price'])." (antes ".$money($before['price']).")";
+            }
+
+            if(trim((string) $before['service']) !== trim((string) $after['service'])){
+                $changes[] = "Serviço: ".trim($after['service']);
+            }
+
+            return $changes;
+        }
+
+        // ---------- Garantia ----------
+
+        // Situação da garantia de uma O.S entregue (modal "Retorno em garantia")
+        public function garantia($id = ""){
+            header("Content-Type: application/json; charset=utf-8");
+
+            if(!$this->validLogin() || empty($id)){
+                echo json_encode(["found" => false]);
+                exit();
+            }
+
+            $order = new Order();
+            $info = $order->warrantyInfo((int) $id, $_SESSION['id']);
+
+            if(!$info || $info['status'] != "entregue"){
+                echo json_encode(["found" => false]);
+                exit();
+            }
+
+            echo json_encode(["found" => true, "order" => $info, "warranty_days" => (int) Setting::get("warranty_days")]);
+        }
+
+        // O.S do cliente que estão na garantia (aviso no cadastro de nova O.S)
+        public function garantiasCliente($client = ""){
+            header("Content-Type: application/json; charset=utf-8");
+
+            if(!$this->validLogin() || empty($client)){
+                echo json_encode([]);
+                exit();
+            }
+
+            $order = new Order();
+            echo json_encode($order->warrantiesByClient((int) $client, $_SESSION['id']));
+        }
+
+        // Registra o retorno: cria uma O.S nova ligada à original e abre para editar
+        public function retornoGarantia($id = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $reason = isset($_POST['defect']) ? trim($_POST['defect']) : "";
+
+            $order = new Order();
+            $info = empty($id) ? false : $order->warrantyInfo((int) $id, $_SESSION['id']);
+
+            if(!$info || $info['status'] != "entregue"){
+                $this->flash("error", "Só é possível registrar retorno de uma O.S entregue.");
+            }
+
+            if($info['open_return']){
+                $this->flash("error", "Já existe um retorno em aberto para esta O.S: O.S #".(int) $info['open_return'].".");
+            }
+
+            if($reason === ""){
+                $this->flash("error", "Descreva o problema que o cliente relatou no retorno.");
+            }
+
+            $deadline = date("Y-m-d", strtotime("+".max(0, (int) Setting::get("deadline_days"))." days"));
+            $newId = $order->createWarrantyReturn($info, mb_substr($reason, 0, 2000), $deadline);
+
+            if(!$newId){
+                $this->flash("error", "Não foi possível registrar o retorno. Tente novamente.");
+            }
+
+            $whatsapp = new WhatsApp();
+            $sent = $whatsapp->notifyOrder($newId, $_SESSION['id']);
+
+            $_SESSION['message'] = [
+                "status" => "success",
+                "text" => $info['valid']
+                    ? "Retorno em garantia registrado: O.S #".$newId." (sem cobrança enquanto estiver em análise). Confira o checklist e salve.".WhatsApp::feedback($sent)
+                    : "Retorno fora da garantia registrado: O.S #".$newId.". Informe o valor do serviço e salve.".WhatsApp::feedback($sent)
+            ];
+
+            header("Location: /servicos/edit/".$newId);
+            exit();
+        }
+
+        // Resultado da análise: garantia coberta (sem cobrança) ou negada (vira serviço pago)
+        public function decisaoGarantia($id = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $result = isset($_POST['result']) ? $_POST['result'] : "";
+            $reason = isset($_POST['reason']) ? $_POST['reason'] : "";
+            $note = isset($_POST['note']) ? trim($_POST['note']) : "";
+
+            if(!in_array($result, ["coberta", "negada"])){
+                $this->flash("error", "Escolha se a garantia cobre ou não o retorno.");
+            }
+
+            if($result == "negada"){
+                if(!isset(Order::WARRANTY_DENY_REASONS[$reason])){
+                    $this->flash("error", "Escolha o motivo da garantia não cobrir.");
+                }
+
+                $note = Order::WARRANTY_DENY_REASONS[$reason].($note !== "" ? ": ".$note : "");
+            }
+
+            $order = new Order();
+
+            if(!$order->setWarrantyResult((int) $id, $result, $note)){
+                $this->flash("error", "Não foi possível salvar: a O.S não é um retorno em aberto.");
+            }
+
+            $this->flash("success", $result == "coberta"
+                ? "Garantia coberta na O.S #".(int) $id.": o serviço sai sem cobrança."
+                : "Garantia negada na O.S #".(int) $id." (".$note."). Informe o valor e envie o orçamento ao cliente.", $result == "negada" ? "/servicos/edit/".(int) $id : "/servicos");
+        }
+
+        private function flash($status, $text, $location = "/servicos"){
+            $_SESSION['message'] = ["status" => $status, "text" => $text];
+            header("Location: ".$location);
+            exit();
+        }
+
         private function getStockForParts(){
             $stock = new Stock();
             $items = $stock->getStock("", $_SESSION['id']);

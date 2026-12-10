@@ -72,6 +72,23 @@
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
             ");
 
+            // Assinatura eletrônica do cliente na via da O.S
+            $this->connect->exec("
+                CREATE TABLE IF NOT EXISTS `order_signatures` (
+                  `id` int(11) NOT NULL AUTO_INCREMENT,
+                  `order_id` int(11) NOT NULL,
+                  `image` mediumtext NOT NULL,
+                  `name` varchar(150) NOT NULL,
+                  `document` varchar(20) NOT NULL DEFAULT '',
+                  `ip` varchar(45) NOT NULL DEFAULT '',
+                  `agent` varchar(255) NOT NULL DEFAULT '',
+                  `hash` char(64) NOT NULL,
+                  `created` timestamp NOT NULL DEFAULT current_timestamp(),
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `idx_signature_order` (`order_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+            ");
+
             // Colunas adicionadas depois da primeira versão: cria em bancos antigos
             $columns = [
                 "tracking_code" => "ADD `tracking_code` varchar(12) NOT NULL DEFAULT '' AFTER `id`, ADD KEY `idx_tracking_code` (`tracking_code`)",
@@ -79,7 +96,14 @@
                 "checklist" => "ADD `checklist` text NULL",
                 "approval" => "ADD `approval` varchar(10) NOT NULL DEFAULT ''",
                 "approval_at" => "ADD `approval_at` timestamp NULL DEFAULT NULL",
-                "approval_ip" => "ADD `approval_ip` varchar(45) NOT NULL DEFAULT ''"
+                "approval_ip" => "ADD `approval_ip` varchar(45) NOT NULL DEFAULT ''",
+
+                // Garantia: data de entrega, garantia até, e nos retornos a O.S original + resultado da análise
+                "delivered_at" => "ADD `delivered_at` timestamp NULL DEFAULT NULL",
+                "warranty_until" => "ADD `warranty_until` date NULL DEFAULT NULL",
+                "warranty_of" => "ADD `warranty_of` int(11) NULL DEFAULT NULL, ADD KEY `idx_warranty_of` (`warranty_of`)",
+                "warranty_result" => "ADD `warranty_result` varchar(10) NOT NULL DEFAULT ''",
+                "warranty_note" => "ADD `warranty_note` varchar(255) NOT NULL DEFAULT ''"
             ];
 
             foreach($columns as $name => $definition){
@@ -87,6 +111,20 @@
 
                 if($column->rowCount() == 0){
                     $this->connect->exec("ALTER TABLE `orders` ".$definition);
+
+                    // O.S já entregues antes da garantia existir: usa a data do histórico e o prazo configurado
+                    if($name == "warranty_until"){
+                        $this->connect->exec("
+                            UPDATE `orders` o SET
+                                o.delivered_at = COALESCE((SELECT MAX(h.created_at) FROM order_history h WHERE h.order_id = o.id AND h.status = 'entregue'), o.finished_at)
+                            WHERE o.status = 'entregue' AND o.delivered_at IS NULL
+                        ");
+                        $this->connect->exec("
+                            UPDATE `orders` o SET
+                                o.warranty_until = DATE_ADD(DATE(o.delivered_at), INTERVAL COALESCE((SELECT CAST(s.value AS UNSIGNED) FROM settings s WHERE s.user_id = o.user_created AND s.name = 'warranty_days'), ".(int) Setting::DEFAULTS['warranty_days'].") DAY)
+                            WHERE o.status = 'entregue' AND o.delivered_at IS NOT NULL AND o.warranty_until IS NULL
+                        ");
+                    }
                 }
             }
 
@@ -143,6 +181,7 @@
                 SELECT ".$this->table.".id, ".$this->table.".tracking_code, ".$this->table.".status, ".$this->table.".defect,
                        ".$this->table.".service, ".$this->table.".price, ".$this->table.".created_at, ".$this->table.".finished_at,
                        ".$this->table.".deadline, ".$this->table.".approval, ".$this->table.".approval_at, ".$this->table.".user_created,
+                       ".$this->table.".delivered_at, ".$this->table.".warranty_until, ".$this->table.".warranty_of, ".$this->table.".warranty_result, ".$this->table.".warranty_note,
                        clients.name, products.product AS model,
                        (SELECT GROUP_CONCAT(CONCAT(quantity, 'x ', description) SEPARATOR ', ') FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_list
                 FROM ".$this->table."
@@ -166,6 +205,9 @@
                    (SELECT COALESCE(SUM(cost * quantity), 0) FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_cost,
                    (SELECT GROUP_CONCAT(CONCAT(quantity, 'x ', description) SEPARATOR ', ') FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_list,
                    (SELECT COUNT(*) FROM order_photos WHERE order_photos.order_id = ".$this->table.".id) AS photos_count,
+                   (SELECT COUNT(*) FROM ".$this->table." r WHERE r.warranty_of = ".$this->table.".id) AS returns_count,
+                   (SELECT s.created FROM order_signatures s WHERE s.order_id = ".$this->table.".id) AS signed_at,
+                   (".$this->table.".warranty_until IS NOT NULL AND ".$this->table.".warranty_until >= CURDATE()) AS in_warranty,
                    (".$this->table.".deadline IS NOT NULL AND ".$this->table.".deadline < CURDATE() AND ".$this->table.".status IN ('aguardando_aprovacao', 'aberta', 'em_andamento')) AS is_late
             FROM ".$this->table."
             INNER JOIN clients ON ".$this->table.".client = clients.id
@@ -244,7 +286,14 @@
                 $finished = in_array($status, ["concluida", "cancelada"]) ? "NOW()" : "NULL";
             }
 
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET status = :status, finished_at = ".$finished." WHERE id = :id AND user_created = :user_created");
+            // Ao entregar, começa a garantia (prazo de Configurações > Ordens de serviço)
+            $warranty = "";
+            if($status == "entregue"){
+                $days = (int) Setting::get("warranty_days");
+                $warranty = ", delivered_at = NOW(), warranty_until = ".($days > 0 ? "DATE_ADD(CURDATE(), INTERVAL ".$days." DAY)" : "NULL");
+            }
+
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET status = :status, finished_at = ".$finished.$warranty." WHERE id = :id AND user_created = :user_created");
             $sql->bindValue(":status", $status);
             $sql->bindValue(":id", $id);
             $sql->bindValue(":user_created", $_SESSION['id']);
@@ -277,6 +326,10 @@
                     $sql->execute();
 
                     $sql = $this->connect->prepare("DELETE FROM order_history WHERE order_id = :id");
+                    $sql->bindParam(":id", $id);
+                    $sql->execute();
+
+                    $sql = $this->connect->prepare("DELETE FROM order_signatures WHERE order_id = :id");
                     $sql->bindParam(":id", $id);
                     $sql->execute();
 
@@ -492,5 +545,200 @@
             $sql->execute();
 
             return $sql->fetchAll();
+        }
+
+        // ---------- Assinatura do cliente ----------
+
+        public function getSignature($order_id){
+            $sql = $this->connect->prepare("SELECT * FROM order_signatures WHERE order_id = :id");
+            $sql->bindValue(":id", $order_id);
+            $sql->execute();
+
+            return $sql->fetch();
+        }
+
+        // "Impressão digital" do que o cliente assinou: se algo importante mudar depois, o hash não bate
+        public static function signatureHash($order, $parts){
+            $content = [
+                $order['id'], $order['tracking_code'], $order['name'], $order['cpf'], $order['model'], $order['imei'],
+                trim($order['defect']), trim($order['service']), number_format((float) $order['price'], 2, ".", ""),
+                (string) $order['deadline'], (string) $order['checklist'],
+                implode("|", array_map(function($part){ return $part['quantity']."x".$part['description']; }, $parts))
+            ];
+
+            return hash("sha256", implode("\n", $content));
+        }
+
+        public function saveSignature($order_id, $image, $name, $document, $ip, $agent, $hash){
+            $sql = $this->connect->prepare("
+                INSERT INTO order_signatures (order_id, image, name, document, ip, agent, hash)
+                VALUES (:order_id, :image, :name, :document, :ip, :agent, :hash)
+            ");
+            $sql->bindValue(":order_id", $order_id);
+            $sql->bindValue(":image", $image);
+            $sql->bindValue(":name", mb_substr($name, 0, 150));
+            $sql->bindValue(":document", mb_substr($document, 0, 20));
+            $sql->bindValue(":ip", mb_substr($ip, 0, 45));
+            $sql->bindValue(":agent", mb_substr($agent, 0, 255));
+            $sql->bindValue(":hash", $hash);
+
+            try{
+                $saved = $sql->execute();
+            }catch(PDOException $error){
+                return false; // já assinada
+            }
+
+            if($saved){
+                $this->addHistory($order_id, "assinada");
+            }
+
+            return $saved;
+        }
+
+        // A loja apaga a assinatura (ex.: O.S mudou e o cliente vai assinar de novo)
+        public function deleteSignature($order_id){
+            $sql = $this->connect->prepare("
+                DELETE s FROM order_signatures s INNER JOIN ".$this->table." o ON o.id = s.order_id
+                WHERE s.order_id = :id AND o.user_created = :user
+            ");
+            $sql->bindValue(":id", $order_id);
+            $sql->bindValue(":user", $_SESSION['id']);
+            $sql->execute();
+
+            return $sql->rowCount() > 0;
+        }
+
+        // Valor mudou depois de aprovado: volta para "Aguardando aprovação" para o cliente aprovar de novo
+        public function requestNewBudget($id){
+            $sql = $this->connect->prepare("
+                UPDATE ".$this->table." SET status = 'aguardando_aprovacao', approval = '', approval_at = NULL, approval_ip = ''
+                WHERE id = :id AND user_created = :user AND status IN ('aberta', 'em_andamento')
+            ");
+            $sql->bindValue(":id", $id);
+            $sql->bindValue(":user", $_SESSION['id']);
+            $sql->execute();
+
+            if($sql->rowCount() > 0){
+                $this->addHistory($id, "orcamento_reenviado");
+                return true;
+            }
+
+            return false;
+        }
+
+        // ---------- Garantia ----------
+
+        // Motivos comuns para a garantia não cobrir o retorno
+        const WARRANTY_DENY_REASONS = [
+            "queda" => "Queda ou impacto",
+            "liquido" => "Contato com líquido",
+            "violado" => "Aparelho aberto/violado por terceiros",
+            "outro_defeito" => "Defeito diferente do serviço feito",
+            "vencida" => "Garantia vencida",
+            "outro" => "Outro motivo"
+        ];
+
+        // Situação da garantia de uma O.S entregue (para o modal de retorno)
+        public function warrantyInfo($id, $user_id){
+            $sql = $this->connect->prepare("
+                SELECT o.id, o.status, o.service, o.defect, o.price, o.imei, o.delivered_at, o.warranty_until, o.warranty_of,
+                       o.client, o.product, c.name, c.phone, p.product AS model,
+                       DATEDIFF(o.warranty_until, CURDATE()) AS days_left,
+                       (SELECT r.id FROM ".$this->table." r WHERE r.warranty_of = o.id AND r.status NOT IN ('entregue', 'cancelada') ORDER BY r.id DESC LIMIT 1) AS open_return
+                FROM ".$this->table." o
+                INNER JOIN clients c ON c.id = o.client
+                INNER JOIN products p ON p.id = o.product
+                WHERE o.id = :id AND o.user_created = :user
+            ");
+            $sql->bindValue(":id", $id);
+            $sql->bindValue(":user", $user_id);
+            $sql->execute();
+            $order = $sql->fetch();
+
+            if(!$order){
+                return false;
+            }
+
+            $order['valid'] = $order['warranty_until'] !== null && (int) $order['days_left'] >= 0;
+            $order['returns'] = $this->warrantyReturns($id);
+
+            return $order;
+        }
+
+        // Retornos já registrados de uma O.S
+        public function warrantyReturns($id){
+            $sql = $this->connect->prepare("SELECT id, status, defect, warranty_result, warranty_note, created_at FROM ".$this->table." WHERE warranty_of = :id ORDER BY id");
+            $sql->bindValue(":id", $id);
+            $sql->execute();
+
+            return $sql->fetchAll();
+        }
+
+        // O.S entregues de um cliente que ainda estão na garantia (ou venceram há pouco), para o aviso na nova O.S
+        public function warrantiesByClient($client, $user_id, $expiredDays = 30){
+            $sql = $this->connect->prepare("
+                SELECT o.id, o.service, o.delivered_at, o.warranty_until, p.product AS model,
+                       DATEDIFF(o.warranty_until, CURDATE()) AS days_left
+                FROM ".$this->table." o
+                INNER JOIN products p ON p.id = o.product
+                WHERE o.client = :client AND o.user_created = :user AND o.status = 'entregue'
+                AND o.warranty_until IS NOT NULL AND o.warranty_until >= DATE_SUB(CURDATE(), INTERVAL ".(int) $expiredDays." DAY)
+                ORDER BY o.warranty_until DESC
+                LIMIT 5
+            ");
+            $sql->bindValue(":client", $client);
+            $sql->bindValue(":user", $user_id);
+            $sql->execute();
+
+            return $sql->fetchAll();
+        }
+
+        // Abre a O.S de retorno: mesmo cliente e aparelho, sem cobrança enquanto estiver em análise
+        public function createWarrantyReturn($original, $reason, $deadline){
+            $valid = $original['valid'];
+
+            $sql = $this->connect->prepare("
+                INSERT INTO ".$this->table." (tracking_code, client, product, imei, device_password, defect, service, price, notes, deadline, checklist, status, user_created, warranty_of, warranty_result, warranty_note)
+                SELECT :tracking_code, client, product, imei, device_password, :defect, :service, 0, :notes, :deadline, '', 'aberta', user_created, id, :result, :note
+                FROM ".$this->table." WHERE id = :id AND user_created = :user
+            ");
+            $sql->bindValue(":tracking_code", $this->newTrackingCode());
+            $sql->bindValue(":defect", $reason);
+            $sql->bindValue(":service", ($valid ? "Retorno em garantia" : "Retorno fora da garantia")." da O.S #".$original['id'].": ".$original['service']);
+            $sql->bindValue(":notes", "Serviço original: ".$original['service']." (entregue em ".date("d/m/Y", strtotime($original['delivered_at'])).")");
+            $sql->bindValue(":deadline", $deadline);
+            $sql->bindValue(":result", $valid ? "analise" : "negada");
+            $sql->bindValue(":note", $valid ? "" : self::WARRANTY_DENY_REASONS['vencida'].($original['warranty_until'] ? " em ".date("d/m/Y", strtotime($original['warranty_until'])) : ""));
+            $sql->bindValue(":id", $original['id']);
+            $sql->bindValue(":user", $_SESSION['id']);
+
+            if(!$sql->execute()){
+                return false;
+            }
+
+            $id = $this->connect->lastInsertId();
+            $this->addHistory($id, "aberta");
+
+            return $id;
+        }
+
+        // Resultado da análise do retorno: coberta (sem cobrança) ou negada (vira serviço normal)
+        public function setWarrantyResult($id, $result, $note){
+            $sql = $this->connect->prepare("
+                UPDATE ".$this->table." SET warranty_result = :result, warranty_note = :note".($result == "coberta" ? ", price = 0" : "")."
+                WHERE id = :id AND user_created = :user AND warranty_of IS NOT NULL AND status NOT IN ('concluida', 'entregue', 'cancelada')
+            ");
+            $sql->bindValue(":result", $result);
+            $sql->bindValue(":note", mb_substr($note, 0, 255));
+            $sql->bindValue(":id", $id);
+            $sql->bindValue(":user", $_SESSION['id']);
+            $sql->execute();
+
+            if($sql->rowCount() > 0){
+                $this->addHistory($id, "garantia_".$result);
+                return true;
+            }
+
+            return false;
         }
     }

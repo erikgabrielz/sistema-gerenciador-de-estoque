@@ -139,6 +139,14 @@
                 <?php endif; ?>
             </section>
 
+            <section class="tracking-card tracking-copy">
+                <div>
+                    <h2>Sua via da O.S</h2>
+                    <p class="tracking-muted"><?php echo !empty($signed) ? "Assinada. Você pode ver e salvar em PDF quando quiser." : ($status == "cancelada" ? "Veja os dados da ordem de serviço." : "Confira os dados, assine pelo celular e salve em PDF."); ?></p>
+                </div>
+                <a class="button tracking-copy-button <?php echo empty($signed) && $status != "cancelada" ? "pending" : ""; ?>" href="/acompanhar/os/<?php echo $e($order['tracking_code']); ?>"><?php echo empty($signed) && $status != "cancelada" ? "Ver e assinar" : "Ver via"; ?></a>
+            </section>
+
             <section class="tracking-card">
                 <h2>Detalhes do serviço</h2>
                 <dl class="tracking-details">
@@ -157,7 +165,19 @@
                         <?php if($order['price'] > 0): ?>
                             <dt>Valor</dt>
                             <dd class="tracking-price">R$ <?php echo number_format($order['price'], 2, ",", "."); ?></dd>
+                        <?php elseif(!empty($order['warranty_of']) && $order['warranty_result'] == "coberta"): ?>
+                            <dt>Valor</dt>
+                            <dd class="tracking-price">Sem custo (garantia)</dd>
                         <?php endif; ?>
+                    <?php endif; ?>
+
+                    <?php if(!empty($order['warranty_of'])): ?>
+                        <?php $results = ["analise" => "Estamos avaliando o aparelho pela garantia", "coberta" => "Coberto pela garantia", "negada" => "Não coberto pela garantia"]; ?>
+                        <dt>Garantia</dt>
+                        <dd>Retorno do serviço #<?php echo (int) $order['warranty_of']; ?> &middot; <?php echo isset($results[$order['warranty_result']]) ? $results[$order['warranty_result']] : ""; ?><?php echo $order['warranty_note'] !== "" && $order['warranty_result'] == "negada" ? ": ".$e($order['warranty_note']) : ""; ?></dd>
+                    <?php elseif($status == "entregue" && !empty($order['warranty_until'])): ?>
+                        <dt>Garantia</dt>
+                        <dd><?php echo strtotime($order['warranty_until']) >= strtotime(date("Y-m-d")) ? "Válida até ".date("d/m/Y", strtotime($order['warranty_until'])) : "Encerrada em ".date("d/m/Y", strtotime($order['warranty_until'])); ?></dd>
                     <?php endif; ?>
 
                     <dt>Entrada</dt>

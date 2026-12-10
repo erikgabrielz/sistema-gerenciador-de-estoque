@@ -76,6 +76,20 @@
                     <input type="checkbox" class="switch" name="wa_auto_<?php echo $status; ?>" value="1" <?php echo $store["wa_auto_".$status] === "1" ? "checked" : ""; ?> />
                 </label>
             <?php endforeach; ?>
+            <label class="switch-row">
+                <span>
+                    <strong>Via da O.S para assinar</strong>
+                    <small>Enviada ao criar a O.S: o cliente confere os dados, assina com o dedo e salva em PDF.</small>
+                </span>
+                <input type="checkbox" class="switch" name="wa_auto_via" value="1" <?php echo $store["wa_auto_via"] === "1" ? "checked" : ""; ?> />
+            </label>
+            <label class="switch-row">
+                <span>
+                    <strong>Alteração na O.S</strong>
+                    <small>Quando muda a previsão de entrega, o valor ou o serviço. <?php echo $e(mb_strimwidth(str_replace("\n", " ", $store["msg_alteracao"]), 0, 90, "...")); ?></small>
+                </span>
+                <input type="checkbox" class="switch" name="wa_auto_alteracao" value="1" <?php echo $store["wa_auto_alteracao"] === "1" ? "checked" : ""; ?> />
+            </label>
         </div>
     </article>
 
@@ -107,7 +121,7 @@
                     <div>
                         <strong>
                             <?php echo $row['order_id'] ? "O.S #".(int) $row['order_id']." &middot; ".$e($row['client_name']) : "Teste"; ?>
-                            <?php if($row['status'] !== "" && isset(ORDER_STATUS[$row['status']])): ?><span class="tag"><?php echo $e(ORDER_STATUS[$row['status']]); ?></span><?php endif; ?>
+                            <?php if($row['status'] !== "" && isset(ORDER_STATUS[$row['status']])): ?><span class="tag"><?php echo $e(ORDER_STATUS[$row['status']]); ?></span><?php elseif($row['status'] == "alteracao"): ?><span class="tag">Alteração</span><?php elseif($row['status'] == "via"): ?><span class="tag">Via da O.S</span><?php endif; ?>
                         </strong>
                         <small><?php echo date("d/m/Y H:i", strtotime($row['created'])); ?> &middot; <?php echo $e($row['phone']); ?><?php echo $row['ok'] ? "" : " &middot; <span class=\"text-error\">".$e($row['error'])."</span>"; ?></small>
                         <p><?php echo nl2br($e(mb_strimwidth($row['message'], 0, 220, "..."))); ?></p>
@@ -140,6 +154,13 @@
         };
 
         const render = (data) => {
+            // O envio automático acabou de ser ligado sozinho na primeira conexão
+            if (data.auto_enabled) {
+                const toggle = document.querySelector('input[name="wa_enabled"]');
+                if (toggle) toggle.checked = true;
+                showToast("WhatsApp conectado! O envio automático de mensagens foi ligado.", "success");
+            }
+
             const status = data.offline ? "offline" : data.status;
             const key = status + "|" + (data.qr || "") + "|" + (data.number || "");
             if (key === last) return;
@@ -164,6 +185,13 @@
                         <li>Toque em <strong>Mais opções (⋮)</strong> ou <strong>Configurações</strong> → <strong>Dispositivos conectados</strong>.</li>
                         <li>Toque em <strong>Conectar dispositivo</strong> e aponte para este QR code.</li>
                     </ol>`;
+            } else if (status === "conectado" && !document.querySelector('input[name="wa_enabled"]').checked) {
+                qr.innerHTML = `<div class="wa-qr-empty wa-qr-ok"><svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>`;
+                info.innerHTML = `
+                    <h3>WhatsApp conectado</h3>
+                    <p>Número: <strong>+${modalUtils.escape(data.number || "")}</strong></p>
+                    <p class="warranty-alert">O <strong>envio automático está desligado</strong>: nenhuma mensagem sai sozinha quando a O.S muda.</p>
+                    <button type="button" class="button button-primary" onclick="document.querySelector('input[name=wa_enabled]').checked = true; document.querySelector('input[name=wa_enabled]').form.submit();">Ligar envio automático</button>`;
             } else if (status === "conectado") {
                 qr.innerHTML = `<div class="wa-qr-empty wa-qr-ok"><svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>`;
                 info.innerHTML = `

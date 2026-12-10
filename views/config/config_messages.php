@@ -9,6 +9,11 @@
         "entregue" => "Agradecimento depois que o cliente retira o aparelho.",
         "cancelada" => "Enviada quando o serviço é cancelado."
     ];
+    // Mensagens que não são de status
+    $extraMessages = [
+        "via" => ["Via da O.S para assinar", "Enviada ao criar a O.S, com o link {link_via} para o cliente conferir, assinar com o dedo e salvar em PDF."],
+        "alteracao" => ["Alteração na O.S", "Enviada quando muda a previsão de entrega, o valor ou o serviço de uma O.S. Use {alteracoes} para a lista do que mudou."]
+    ];
 ?>
 
 <form method="POST" action="<?php echo BASE_URL; ?>/configuracoes/salvar/mensagens" id="form-messages">
@@ -17,7 +22,7 @@
         <p class="form-hint">Texto que já vem escrito quando você clica no botão do WhatsApp na O.S. Clique numa variável para inseri-la onde está o cursor:</p>
 
         <div class="variables" id="variables">
-            <?php foreach(["cliente" => "primeiro nome", "aparelho" => "modelo", "os" => "número da O.S", "valor" => "valor cobrado", "link" => "link de acompanhamento", "loja" => "nome da loja"] as $var => $desc): ?>
+            <?php foreach(["cliente" => "primeiro nome", "aparelho" => "modelo", "os" => "número da O.S", "valor" => "valor cobrado", "link" => "link de acompanhamento", "link_via" => "via da O.S para assinar", "loja" => "nome da loja"] as $var => $desc): ?>
                 <button type="button" class="chip" data-var="{<?php echo $var; ?>}" title="<?php echo $desc; ?>">{<?php echo $var; ?>}</button>
             <?php endforeach; ?>
         </div>
@@ -37,6 +42,20 @@
         </article>
     <?php endforeach; ?>
 
+    <?php foreach($extraMessages as $key => $info): ?>
+        <article class="settings-card message-card">
+            <div class="settings-card-title">
+                <h3><span class="badge badge-alteracao"><?php echo $info[0]; ?></span></h3>
+            </div>
+            <p class="form-hint"><?php echo $info[1]; ?></p>
+            <textarea class="input textarea message-text" name="msg_<?php echo $key; ?>" rows="4"><?php echo htmlspecialchars($store["msg_".$key]); ?></textarea>
+            <div class="message-preview">
+                <span>Prévia:</span>
+                <p data-preview></p>
+            </div>
+        </article>
+    <?php endforeach; ?>
+
     <div class="settings-actions sticky-actions">
         <button type="button" class="button button-secondary" id="restore-messages">Restaurar padrão</button>
         <input class="button button-primary" type="submit" value="Salvar mensagens" />
@@ -48,13 +67,15 @@
         // Prévia com dados de exemplo
         const example = {
             cliente: "Maria", aparelho: "iPhone 12", os: "125", valor: "R$ 250,00",
-            link: "<?php echo BASE_URL; ?>/acompanhar/A7K9X2PQ", loja: <?php echo json_encode(Setting::get("store_name")); ?>
+            link: "<?php echo BASE_URL; ?>/acompanhar/A7K9X2PQ", loja: <?php echo json_encode(Setting::get("store_name")); ?>,
+            link_via: "<?php echo BASE_URL; ?>/acompanhar/os/A7K9X2PQ",
+            alteracoes: "• Nova previsão de entrega: 18/12/2026 (antes 15/12/2026)\n• Valor do serviço: R$ 280,00 (antes R$ 250,00)"
         };
 
         let lastField = null;
 
         const updatePreview = (textarea) => {
-            const text = textarea.value.replace(/\{(cliente|aparelho|os|valor|link|loja)\}/g, (match, key) => example[key]);
+            const text = textarea.value.replace(/\{(cliente|aparelho|os|valor|link_via|link|loja|alteracoes)\}/g, (match, key) => example[key]);
             textarea.closest(".message-card").querySelector("[data-preview]").textContent = text;
         };
 

@@ -166,11 +166,75 @@
                        SUM(o.price - ".self::PARTS_COST.") AS profit
                 FROM orders o
                 WHERE o.user_created = :user AND ".self::FINISHED." AND o.finished_at BETWEEN :start AND :end
-                AND TRIM(o.service) <> ''
+                AND TRIM(o.service) <> '' AND o.warranty_of IS NULL
                 GROUP BY LOWER(TRIM(o.service))
                 ORDER BY total DESC, revenue DESC
                 LIMIT ".(int) $limit,
             [":start" => $start, ":end" => $end]);
+        }
+
+        // ---------- Garantia ----------
+
+        // Retornos abertos no período: quantos, resultado, custo e quanto tempo depois da entrega voltaram
+        public function warrantySummary($start, $end){
+            $returns = $this->row("
+                SELECT COUNT(*) AS total,
+                       SUM(r.warranty_result = 'analise') AS analysis,
+                       SUM(r.warranty_result = 'coberta') AS covered,
+                       SUM(r.warranty_result = 'negada' AND r.warranty_note NOT LIKE '%vencida%') AS denied,
+                       SUM(r.warranty_result = 'negada' AND r.warranty_note LIKE '%vencida%') AS expired,
+                       AVG(DATEDIFF(r.created_at, o.delivered_at)) AS avg_days,
+                       SUM(CASE WHEN r.warranty_result = 'coberta' THEN (SELECT COALESCE(SUM(cost * quantity), 0) FROM order_parts WHERE order_parts.order_id = r.id) ELSE 0 END) AS covered_cost
+                FROM orders r
+                LEFT JOIN orders o ON o.id = r.warranty_of
+                WHERE r.user_created = :user AND r.warranty_of IS NOT NULL AND r.created_at BETWEEN :start AND :end
+            ", [":start" => $start, ":end" => $end]);
+
+            $delivered = $this->row("
+                SELECT COUNT(*) AS total FROM orders o
+                WHERE o.user_created = :user AND o.status = 'entregue' AND o.delivered_at BETWEEN :start AND :end
+            ", [":start" => $start, ":end" => $end]);
+
+            $active = $this->row("
+                SELECT COUNT(*) AS total FROM orders o
+                WHERE o.user_created = :user AND o.status = 'entregue' AND o.warranty_until >= CURDATE()
+            ");
+
+            return [
+                "total" => (int) $returns['total'],
+                "analysis" => (int) $returns['analysis'],
+                "covered" => (int) $returns['covered'],
+                "denied" => (int) $returns['denied'],
+                "expired" => (int) $returns['expired'],
+                "avg_days" => $returns['avg_days'] !== null ? (float) $returns['avg_days'] : null,
+                "covered_cost" => (float) $returns['covered_cost'],
+                "delivered" => (int) $delivered['total'],
+                "active" => (int) $active['total']
+            ];
+        }
+
+        // Serviços que mais voltaram (pelo texto do serviço original)
+        public function warrantyByService($start, $end, $limit = 8){
+            return $this->rows("
+                SELECT MIN(TRIM(o.service)) AS service, COUNT(*) AS total, SUM(r.warranty_result = 'coberta') AS covered
+                FROM orders r
+                INNER JOIN orders o ON o.id = r.warranty_of
+                WHERE r.user_created = :user AND r.created_at BETWEEN :start AND :end
+                GROUP BY LOWER(TRIM(o.service))
+                ORDER BY total DESC
+                LIMIT ".(int) $limit,
+            [":start" => $start, ":end" => $end]);
+        }
+
+        // Motivos de garantia negada
+        public function warrantyDenyReasons($start, $end){
+            return $this->rows("
+                SELECT CASE WHEN r.warranty_note LIKE 'Garantia vencida%' THEN 'Garantia vencida' ELSE SUBSTRING_INDEX(r.warranty_note, ':', 1) END AS reason, COUNT(*) AS total
+                FROM orders r
+                WHERE r.user_created = :user AND r.warranty_of IS NOT NULL AND r.warranty_result = 'negada' AND r.created_at BETWEEN :start AND :end
+                GROUP BY reason
+                ORDER BY total DESC
+            ", [":start" => $start, ":end" => $end]);
         }
 
         // ---------- Estoque e vendas ----------

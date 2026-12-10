@@ -595,3 +595,46 @@ button.finance-row:hover{
         visibility: hidden;
     }
 }
+
+/* Retornos em garantia (relatório de serviços) */
+.warranty-kpis{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-top: 12px;
+
+    div{
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 12px;
+        border-radius: 12px;
+        background-color: var(--bg-color);
+    }
+
+    span{ font-size: 8.5pt; color: var(--font-color-1); }
+    strong{ font-size: 18pt; }
+    small{ font-size: 8pt; color: var(--font-color-1); }
+}
+
+.warranty-grid{
+    width: 100% !important;
+    margin-top: 14px;
+
+    h3{
+        font-size: 10.5pt;
+    }
+}
+
+@media (max-width: 700px){
+    .warranty-kpis{
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+@media print{
+    .warranty-kpis div{
+        background: #fff !important;
+        border: 1px solid #ccc;
+    }
+}

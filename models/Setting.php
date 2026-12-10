@@ -30,6 +30,8 @@
             "msg_em_andamento" => "Olá {cliente}! Seu {aparelho} já está em manutenção. Acompanhe por aqui: {link}",
             "msg_concluida" => "Olá {cliente}! Seu {aparelho} está pronto para retirada! Valor: {valor}. Detalhes: {link}",
             "msg_entregue" => "Olá {cliente}! Obrigado por confiar na {loja}. Qualquer coisa com o seu {aparelho}, é só chamar. Os detalhes do serviço ficam neste link: {link}",
+            "msg_via" => "Olá {cliente}! Aqui está a sua via da O.S #{os} ({aparelho}). Confira os dados, assine pelo celular e, se quiser, salve em PDF: {link_via}",
+            "msg_alteracao" => "Olá {cliente}! Atualizamos a O.S #{os} do seu {aparelho}:\n{alteracoes}\nAcompanhe por aqui: {link}",
             "msg_cancelada" => "Olá {cliente}, o serviço do seu {aparelho} (O.S #{os}) foi cancelado. Qualquer dúvida, estamos à disposição.",
 
             // Impressão
@@ -60,7 +62,9 @@
             "wa_auto_em_andamento" => "1",
             "wa_auto_concluida" => "1",
             "wa_auto_entregue" => "1",
-            "wa_auto_cancelada" => "1"
+            "wa_auto_cancelada" => "1",
+            "wa_auto_alteracao" => "1",
+            "wa_auto_via" => "1"
         ];
 
         public function __construct(){
@@ -96,6 +100,16 @@
             }
 
             return self::$cache[$user_id] = $values;
+        }
+
+        // A loja já salvou este item alguma vez? (getAll devolve o padrão quando não salvou)
+        public function isSaved($user_id, $name){
+            $sql = $this->connect->prepare("SELECT 1 FROM ".$this->table." WHERE user_id = :user_id AND name = :name");
+            $sql->bindValue(":user_id", $user_id);
+            $sql->bindValue(":name", $name);
+            $sql->execute();
+
+            return (bool) $sql->fetchColumn();
         }
 
         public function save($user_id, $values){

@@ -31,6 +31,11 @@
         </select>
         <div class="validate-message" id="client-message"></div>
 
+        <?php if($isNew): ?>
+            <!-- Preenchido pelo warranty.js quando o cliente tem aparelho na garantia -->
+            <div class="warranty-banner" id="warranty-banner" hidden></div>
+        <?php endif; ?>
+
         <div class="label-row flex justify center">
             <label class="label" for="product">Marca/Modelo do celular *</label>
             <button type="button" class="label-link link-button" data-quick-add="model">+ Cadastrar modelo</button>
@@ -204,6 +209,26 @@
                     <span>A O.S começa como "Aguardando aprovação". O cliente aprova ou recusa pelo link de acompanhamento (envie pelo WhatsApp).</span>
                 </div>
             </label>
+        <?php else: ?>
+            <?php if(in_array($current['status'], ["aberta", "em_andamento"])): ?>
+                <label class="budget-option" id="new-budget-option">
+                    <input type="checkbox" name="new_budget" value="1" />
+                    <div>
+                        <strong>Enviar como novo orçamento para o cliente aprovar</strong>
+                        <span>Use quando o valor ou o serviço mudou e o cliente precisa autorizar de novo. A O.S volta para "Aguardando aprovação" e o cliente aprova pelo link.</span>
+                    </div>
+                </label>
+            <?php endif; ?>
+
+            <?php if(Setting::get("wa_enabled") === "1" && Setting::get("wa_auto_alteracao") === "1"): ?>
+                <label class="budget-option budget-option-soft">
+                    <input type="checkbox" name="notify_changes" value="1" checked />
+                    <div>
+                        <strong>Avisar o cliente pelo WhatsApp se mudar a previsão, o valor ou o serviço</strong>
+                        <span>Só envia se uma dessas informações mudar. Desmarque para corrigir algo sem avisar.</span>
+                    </div>
+                </label>
+            <?php endif; ?>
         <?php endif; ?>
 
         <label class="label" for="notes">Observações internas</label>

@@ -23,6 +23,22 @@
         </article>
     <?php endif; ?>
 
+    <?php if(!empty($order[0]['warranty_of'])): ?>
+        <?php
+            $result = $order[0]['warranty_result'];
+            $labels = ["analise" => "Em análise", "coberta" => "Coberta pela garantia (sem cobrança)", "negada" => "Não coberta"];
+        ?>
+        <article class="warranty-strip warranty-<?php echo htmlspecialchars($result); ?>">
+            <div>
+                <strong>Retorno <?php echo $result == "negada" && strpos($order[0]['warranty_note'], "vencida") !== false ? "fora da garantia" : "em garantia"; ?> da <button type="button" class="link-button" onclick="openOrderDetails(<?php echo (int) $order[0]['warranty_of']; ?>)">O.S #<?php echo (int) $order[0]['warranty_of']; ?></button></strong>
+                <span><?php echo isset($labels[$result]) ? $labels[$result] : ""; ?><?php echo $order[0]['warranty_note'] !== "" ? " · ".htmlspecialchars($order[0]['warranty_note']) : ""; ?></span>
+            </div>
+            <?php if($result == "analise"): ?>
+                <button type="button" class="button button-primary" onclick="openWarrantyDecision(<?php echo (int) $order[0]['id']; ?>)">Registrar análise</button>
+            <?php endif; ?>
+        </article>
+    <?php endif; ?>
+
     <?php
         $current = $order[0];
         $action = BASE_URL."/servicos/update/".$order[0]['id'];

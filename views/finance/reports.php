@@ -237,6 +237,53 @@
             <?php echo $ranking($topServices, "service", "total", function($row){ return $row['total']."x"; }, function($row) use ($money){ return "faturado ".$money($row['revenue'])." · lucro ".$money($row['profit']); }); ?>
             <p class="details-muted">Agrupado pelo texto do campo "Serviço a ser realizado". Escrever sempre do mesmo jeito (ex.: "Troca de tela") deixa este ranking mais preciso.</p>
         </article>
+
+        <?php $w = $warranty; ?>
+        <article class="panel finance-orders warranty-report">
+            <div class="panel-header">
+                <h2>Retornos em garantia</h2>
+                <span class="details-muted"><?php echo $w['active']; ?> aparelho(s) na garantia agora</span>
+            </div>
+
+            <div class="warranty-kpis">
+                <div>
+                    <span>Retornos no período</span>
+                    <strong><?php echo $w['total']; ?></strong>
+                    <small><?php echo $w['delivered'] > 0 ? "taxa de retorno ".round($w['total'] / $w['delivered'] * 100, 1)."% (".$w['delivered']." entregue(s))" : "nenhum aparelho entregue no período"; ?></small>
+                </div>
+                <div>
+                    <span>Cobertos pela garantia</span>
+                    <strong class="positive"><?php echo $w['covered']; ?></strong>
+                    <small>custo em peças <?php echo $money($w['covered_cost']); ?></small>
+                </div>
+                <div>
+                    <span>Não cobertos</span>
+                    <strong><?php echo $w['denied'] + $w['expired']; ?></strong>
+                    <small><?php echo $w['expired']; ?> com garantia vencida &middot; <?php echo $w['analysis']; ?> em análise</small>
+                </div>
+                <div>
+                    <span>Voltaram em média</span>
+                    <strong><?php echo $w['avg_days'] !== null ? round($w['avg_days'])." dias" : "–"; ?></strong>
+                    <small>depois da entrega</small>
+                </div>
+            </div>
+
+            <?php if($w['total'] > 0): ?>
+                <div class="finance-grid warranty-grid">
+                    <div>
+                        <h3>Serviços que mais voltaram</h3>
+                        <?php echo $ranking($warrantyServices, "service", "total", function($row){ return $row['total']."x"; }, function($row){ return $row['covered']." coberto(s) pela garantia"; }); ?>
+                    </div>
+                    <div>
+                        <h3>Motivos de garantia negada</h3>
+                        <?php echo $ranking($warrantyReasons, "reason", "total", function($row){ return $row['total']."x"; }); ?>
+                    </div>
+                </div>
+                <p class="details-muted">Serviço que volta muito pode indicar peça de baixa qualidade ou fornecedor ruim. O custo dos retornos cobertos já está descontado no lucro do financeiro.</p>
+            <?php else: ?>
+                <p class="empty">Nenhum retorno em garantia neste período. 👍</p>
+            <?php endif; ?>
+        </article>
     </div>
 
 <?php elseif($type == "estoque"): ?>

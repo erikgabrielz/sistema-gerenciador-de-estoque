@@ -26,6 +26,7 @@
 
                 if(!empty($data['order'])){
                     $data['history'] = $order->getHistory($data['order']['id']);
+                    $data['signed'] = (bool) $order->getSignature($data['order']['id']);
 
                     // Configurações da loja dona da O.S (nome, logo, contatos)
                     $setting = new Setting();
@@ -70,5 +71,114 @@
                 "updated" => count($order->getHistory($result['id']))
             ]);
         }
+
+        // ---------- Via do cliente e assinatura ----------
+
+        // Carrega a O.S completa pelo código (e a loja dona dela)
+        private function loadCopy($code){
+            $code = strtoupper(preg_replace("/[^A-Za-z0-9]/", "", $code));
+            $order = new Order();
+            $basic = $code === "" ? false : $order->getByTrackingCode($code);
+
+            if(empty($basic)){
+                return false;
+            }
+
+            $owner = $basic['user_created'];
+            $full = $order->getOrder($basic['id'], $owner);
+
+            if(empty($full)){
+                return false;
+            }
+
+            $orderPart = new OrderPart();
+            $parts = $orderPart->getByOrder($basic['id']);
+            $signature = $order->getSignature($basic['id']);
+
+            return [
+                "code" => $code,
+                "order" => $full[0],
+                "parts" => $parts,
+                "owner" => $owner,
+                "signature" => $signature ?: null,
+                "signatureValid" => $signature ? hash_equals($signature['hash'], Order::signatureHash($full[0], $parts)) : true
+            ];
+        }
+
+        // Via do cliente online: /acompanhar/os/CODIGO (dá para salvar em PDF e assinar com o dedo)
+        public function os($code = ""){
+            $copy = $this->loadCopy($code);
+
+            if(!$copy){
+                header("Location: /acompanhar/".preg_replace("/[^A-Za-z0-9]/", "", $code));
+                exit();
+            }
+
+            $setting = new Setting();
+            $data = $copy;
+            $data['store'] = $setting->getAll($copy['owner']);
+            $data['title'] = "O.S #".$copy['order']['id']." - ".$data['store']['store_name'];
+            $data['message'] = isset($_SESSION['tracking_message']) ? $_SESSION['tracking_message'] : "";
+            unset($_SESSION['tracking_message']);
+
+            $this->loadView("orders/client_copy", $data);
+        }
+
+        // Recebe a assinatura desenhada pelo cliente
+        public function assinar($code = ""){
+            $copy = $this->loadCopy($code);
+
+            if(!$copy || $_SERVER['REQUEST_METHOD'] !== "POST"){
+                header("Location: /acompanhar");
+                exit();
+            }
+
+            $back = "/acompanhar/os/".$copy['code'];
+
+            if($copy['signature']){
+                $_SESSION['tracking_message'] = "Esta O.S já foi assinada.";
+                header("Location: ".$back);
+                exit();
+            }
+
+            if($copy['order']['status'] == "cancelada"){
+                $_SESSION['tracking_message'] = "Esta O.S foi cancelada e não pode ser assinada.";
+                header("Location: ".$back);
+                exit();
+            }
+
+            $name = isset($_POST['name']) ? trim($_POST['name']) : "";
+            $document = isset($_POST['document']) ? preg_replace("/[^0-9.\/-]/", "", $_POST['document']) : "";
+            $image = isset($_POST['signature']) ? $_POST['signature'] : "";
+
+            $error = "";
+            if(mb_strlen($name) < 3){
+                $error = "Digite o seu nome completo.";
+            }elseif(!isset($_POST['agree'])){
+                $error = "Marque que você leu e concorda com a O.S.";
+            }elseif(!preg_match('#^data:image/png;base64,[A-Za-z0-9+/=]+$#', $image) || strlen($image) > 400000){
+                $error = "Desenhe a sua assinatura no quadro.";
+            }else{
+                // Confere se é mesmo uma imagem PNG
+                $binary = base64_decode(substr($image, 22), true);
+                $info = $binary ? @getimagesizefromstring($binary) : false;
+
+                if(!$info || $info[2] !== IMAGETYPE_PNG){
+                    $error = "Assinatura inválida. Tente de novo.";
+                }
+            }
+
+            if($error !== ""){
+                $_SESSION['tracking_message'] = $error;
+                header("Location: ".$back."#assinar");
+                exit();
+            }
+
+            $order = new Order();
+            $agent = isset($_SERVER['HTTP_USER_AGENT']) ? $_SERVER['HTTP_USER_AGENT'] : "";
+            $saved = $order->saveSignature($copy['order']['id'], $image, $name, $document, CLIENT_IP, $agent, Order::signatureHash($copy['order'], $copy['parts']));
+
+            $_SESSION['tracking_message'] = $saved ? "Pronto! Sua O.S foi assinada. Você pode salvar esta via em PDF." : "Não foi possível salvar a assinatura. Tente de novo.";
+            header("Location: ".$back);
+        }
     }
-?>

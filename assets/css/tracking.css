@@ -283,3 +283,27 @@ body{
     background-color: #16a34a;
     font-weight: 600;
 }
+
+/* Via da O.S (ver, assinar, salvar PDF) */
+.tracking-copy{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+
+    h2{ margin-bottom: 2px; }
+}
+
+.tracking-copy-button{
+    width: auto !important;
+    padding: 0 20px;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+
+    &.pending{
+        background-color: #16a34a !important;
+        color: #fff !important;
+    }
+}

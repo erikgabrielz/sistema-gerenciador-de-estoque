@@ -68,6 +68,9 @@
                     $data['indicators'] = $report->serviceIndicators($start, $end);
                     $data['topModels'] = $report->topModels($start, $end);
                     $data['topServices'] = $report->topServices($start, $end);
+                    $data['warranty'] = $report->warrantySummary($start, $end);
+                    $data['warrantyServices'] = $report->warrantyByService($start, $end);
+                    $data['warrantyReasons'] = $report->warrantyDenyReasons($start, $end);
                     break;
 
                 case "estoque":

@@ -7,11 +7,15 @@ function openOrderDetails(id) {
         aguardando_aprovacao: "Orçamento enviado ao cliente",
         orcamento_aprovado: "Orçamento aprovado",
         orcamento_recusado: "Orçamento recusado",
+        orcamento_reenviado: "Novo orçamento enviado ao cliente",
         aberta: "Aberta / na fila",
         em_andamento: "Serviço iniciado",
         concluida: "Pronta para retirada",
         entregue: "Entregue ao cliente",
-        cancelada: "Cancelada"
+        cancelada: "Cancelada",
+        garantia_coberta: "Análise: garantia coberta",
+        garantia_negada: "Análise: garantia não cobre",
+        assinada: "O.S assinada pelo cliente"
     };
 
     // Desenho pequeno do padrão de desbloqueio ("padrao:1-5-9")
@@ -122,6 +126,41 @@ function openOrderDetails(id) {
                 </section>
 
                 <div class="details-grid">
+                    ${o.warranty_of ? `
+                    <section class="details-section details-warranty warranty-${escape(o.warranty_result)}">
+                        <h4>Retorno de garantia</h4>
+                        <p>Retorno da <button type="button" class="link-button details-link" onclick="openOrderDetails(${Number(o.warranty_of)})">O.S #${Number(o.warranty_of)}</button> &middot; <strong>${WARRANTY_RESULTS[o.warranty_result] || "Garantia"}</strong>${o.warranty_note ? ` &middot; ${escape(o.warranty_note)}` : ""}</p>
+                        ${o.warranty_result == "analise" && !finished && o.status != "cancelada" ? `<button type="button" class="button button-primary button-text" onclick="openWarrantyDecision(${o.id})">Registrar análise</button>` : ""}
+                    </section>` : ""}
+
+                    ${o.status == "entregue" ? `
+                    <section class="details-section details-warranty">
+                        <h4>Garantia</h4>
+                        <p class="${o.in_warranty == 1 ? "text-ok" : "details-muted"}">${o.warranty_until ? warrantyLabel(o.warranty_until, Math.round((new Date(o.warranty_until + "T00:00:00") - new Date(new Date().toDateString())) / 86400000)) : "Sem garantia"}</p>
+                        ${o.delivered_at ? `<p class="details-muted">Entregue em ${dateTime(o.delivered_at)}</p>` : ""}
+                        ${data.returns && data.returns.length ? `<ul class="details-history">${data.returns.map(r => `<li><span><button type="button" class="link-button details-link" onclick="openOrderDetails(${r.id})">Retorno O.S #${r.id}</button> &middot; ${escape(ORDER_STATUS[r.status])}${r.warranty_result ? ` &middot; ${WARRANTY_RESULTS[r.warranty_result]}` : ""}</span><small>${dateTime(r.created_at)}</small></li>`).join("")}</ul>` : ""}
+                        <button type="button" class="button button-secondary button-text" onclick="openWarrantyReturn(${o.id})">Registrar retorno${o.in_warranty == 1 ? " em garantia" : ""}</button>
+                    </section>` : ""}
+
+                    <section class="details-section details-signature">
+                        <h4>Via do cliente e assinatura</h4>
+                        ${data.signature ? `
+                            <div class="signature-preview"><img src="${data.signature.image}" alt="Assinatura" /></div>
+                            <p><strong class="text-ok">Assinada</strong> por ${escape(data.signature.name)} em ${dateTime(data.signature.created)}</p>
+                            <p class="details-muted">IP ${escape(data.signature.ip)} &middot; código ${escape(data.signature.code)}</p>
+                            ${data.signature.valid ? "" : `<p class="text-error">A O.S foi alterada depois da assinatura.</p>`}
+                            <div class="details-buttons">
+                                <a class="button button-secondary button-text" href="${BASE_URL}/acompanhar/os/${o.tracking_code}" target="_blank" rel="noopener">Ver via assinada</a>
+                                <button type="button" class="link-button details-link" onclick="confirmAndGo({ title: 'Remover assinatura', message: 'Apagar a assinatura do cliente desta O.S? Ele vai precisar assinar de novo.', confirmText: 'Remover', danger: true }, '${BASE_URL}/servicos/apagarAssinatura/${o.id}')">Remover assinatura</button>
+                            </div>` : `
+                            <p class="details-muted">${o.status == "cancelada" ? "O.S cancelada." : "Ainda não assinada pelo cliente."}</p>
+                            ${o.status != "cancelada" ? `
+                            <div class="details-buttons">
+                                <button type="button" class="button button-whatsapp button-text" onclick="sendOrderCopy(${o.id}, this)">Enviar via no WhatsApp</button>
+                                <a class="button button-secondary button-text" href="${BASE_URL}/acompanhar/os/${o.tracking_code}" target="_blank" rel="noopener" title="Abre a via para o cliente assinar neste aparelho (tablet/celular da loja)">Assinar no balcão</a>
+                            </div>` : ""}`}
+                    </section>
+
                     <section class="details-section">
                         <h4>Acompanhamento do cliente</h4>
                         <p><a class="details-link" href="${link}" target="_blank" rel="noopener">${link}</a></p>
@@ -140,7 +179,7 @@ function openOrderDetails(id) {
                     <section class="details-section">
                         <h4>Mensagens automáticas no WhatsApp</h4>
                         <ul class="details-history">
-                            ${data.whatsapp.map(item => `<li><span>${escape(ORDER_STATUS[item.status] || item.status)} &middot; ${Number(item.ok) ? `<strong class="text-ok">enviada</strong>` : `<strong class="text-error" title="${escape(item.error)}">falhou</strong> <small>${escape(item.error)}</small>`}</span><small>${dateTime(item.created)}</small></li>`).join("")}
+                            ${data.whatsapp.map(item => `<li><span>${escape(ORDER_STATUS[item.status] || (item.status == "alteracao" ? "Alteração na O.S" : (item.status || "Teste")))} &middot; ${Number(item.ok) ? `<strong class="text-ok">enviada</strong>` : `<strong class="text-error" title="${escape(item.error)}">falhou</strong> <small>${escape(item.error)}</small>`}</span><small>${dateTime(item.created)}</small></li>`).join("")}
                         </ul>
                     </section>` : ""}
                 </div>
@@ -155,5 +194,41 @@ function openOrderDetails(id) {
         })
         .catch(() => {
             modal.body.innerHTML = `<p class="empty">Não foi possível carregar a O.S. Tente novamente.</p>`;
+        });
+}
+
+
+// Envia a via da O.S (link para assinar) pelo WhatsApp automático; sem ele, abre o WhatsApp com o texto pronto
+function sendOrderCopy(id, button) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Enviando...";
+
+    fetch(`${BASE_URL}/servicos/enviarVia/${id}`, { method: "POST" })
+        .then(response => response.json())
+        .then(result => {
+            if (result.ok) {
+                showToast("Via da O.S enviada no WhatsApp do cliente.", "success");
+                return;
+            }
+
+            if (result.error === "manual") {
+                // Envio automático desligado: abre o WhatsApp com a mensagem pronta
+                return fetch(`${BASE_URL}/servicos/detalhes/${id}`).then(r => r.json()).then(data => {
+                    const o = data.order;
+                    const phone = modalUtils.whatsappNumber(o.phone);
+                    if (!phone) { showToast("O cliente não tem telefone cadastrado.", "error"); return; }
+                    const first = String(o.name || "").trim().split(" ")[0];
+                    const text = `Olá ${first}! Aqui está a sua via da O.S #${o.id} (${o.model}). Confira os dados, assine pelo celular e, se quiser, salve em PDF: ${BASE_URL}/acompanhar/os/${o.tracking_code}`;
+                    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+                });
+            }
+
+            showToast("Não foi possível enviar: " + result.error, "error");
+        })
+        .catch(() => showToast("Erro de conexão. Tente novamente.", "error"))
+        .finally(() => {
+            button.disabled = false;
+            button.textContent = label;
         });
 }

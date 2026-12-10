@@ -182,8 +182,58 @@
             return $this->send($user_id, $item['phone'], $text, $order_id, $item['status']);
         }
 
+        // Via do cliente (link para ver, assinar e salvar em PDF).
+        // $automatic: ao criar a O.S (respeita a opção "Via da O.S"); manual: só precisa do envio ligado.
+        public function sendCopy($order_id, $user_id, $automatic = false){
+            if(Setting::get("wa_enabled", $user_id) !== "1" || ($automatic && Setting::get("wa_auto_via", $user_id) !== "1")){
+                return null;
+            }
+
+            $order = new Order();
+            $result = $order->getOrder($order_id, $user_id);
+
+            if(empty($result)){
+                return null;
+            }
+
+            $item = $result[0];
+
+            if(trim((string) $item['phone']) === ""){
+                return ["ok" => false, "error" => "O cliente não tem telefone cadastrado."];
+            }
+
+            $text = self::render(Setting::get("msg_via", $user_id), $item, $user_id);
+
+            return trim($text) === "" ? null : $this->send($user_id, $item['phone'], $text, $order_id, "via");
+        }
+
+        // Avisa o cliente que a O.S mudou (prazo, valor, serviço). $changes: linhas já escritas.
+        public function notifyChanges($order_id, $user_id, $changes){
+            if(empty($changes) || Setting::get("wa_enabled", $user_id) !== "1" || Setting::get("wa_auto_alteracao", $user_id) !== "1"){
+                return null;
+            }
+
+            $order = new Order();
+            $result = $order->getOrder($order_id, $user_id);
+
+            if(empty($result)){
+                return null;
+            }
+
+            $item = $result[0];
+
+            if(trim((string) $item['phone']) === ""){
+                return ["ok" => false, "error" => "O cliente não tem telefone cadastrado."];
+            }
+
+            $lines = implode("\n", array_map(function($line){ return "• ".$line; }, $changes));
+            $text = self::render(Setting::get("msg_alteracao", $user_id), $item, $user_id, ["{alteracoes}" => $lines]);
+
+            return trim($text) === "" ? null : $this->send($user_id, $item['phone'], $text, $order_id, "alteracao");
+        }
+
         // Troca {cliente} {aparelho} {os} {valor} {link} {loja} pelos dados da O.S (igual ao botão do WhatsApp)
-        public static function render($template, $item, $user_id){
+        public static function render($template, $item, $user_id, $extra = []){
             $first = explode(" ", trim((string) $item['name']))[0];
 
             $variables = [
@@ -192,8 +242,9 @@
                 "{os}" => $item['id'],
                 "{valor}" => "R$ ".number_format((float) $item['price'], 2, ",", "."),
                 "{link}" => BASE_URL."/acompanhar/".$item['tracking_code'],
+                "{link_via}" => BASE_URL."/acompanhar/os/".$item['tracking_code'],
                 "{loja}" => Setting::get("store_name", $user_id)
-            ];
+            ] + $extra;
 
             return strtr((string) $template, $variables);
         }

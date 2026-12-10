@@ -51,7 +51,11 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
             // pacote com check: entregar ao cliente
             deliver: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5"/><path d="m9 15 2 2 4-4"/>',
             // check em círculo: cliente aprovou
-            approve: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'
+            approve: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+            // escudo: garantia
+            warranty: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v4l2 2"/>',
+            // escudo com lupa: analisar garantia
+            analyze: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>'
         };
 
         const formatShortDate = (date) => {
@@ -126,6 +130,15 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
                 html += button("", "add.png", "Reabrir", `confirmAlert('status', 'order', ${item.id}, 'aberta')`);
             }
 
+            // Garantia: retorno de aparelho entregue / análise de um retorno
+            if (item.status == "entregue") {
+                html += svgButton("", ICONS.warranty, item.in_warranty == 1 ? "Retorno em garantia" : "Registrar retorno (garantia vencida)", `openWarrantyReturn(${item.id})`);
+            }
+
+            if (item.warranty_of && item.warranty_result == "analise" && !["concluida", "entregue", "cancelada"].includes(item.status)) {
+                html += svgButton("", ICONS.analyze, "Registrar análise da garantia", `openWarrantyDecision(${item.id})`);
+            }
+
             html += button("", "trash.png", "Excluir", `confirmAlert('delete', 'order', ${item.id})`);
 
             return html;
@@ -152,6 +165,10 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
                             ${item.deadline && !["concluida", "entregue", "cancelada"].includes(item.status)
                                 ? `<span class="tag ${item.is_late == 1 ? "tag-late" : (item.deadline == todayISO ? "tag-today" : "")}">${item.is_late == 1 ? "Atrasada · " : (item.deadline == todayISO ? "Entrega hoje · " : "Prazo ")}${formatShortDate(item.deadline)}</span>` : ""}
                             ${item.approval == "aprovado" ? `<span class="tag tag-ok">Orçamento aprovado</span>` : ""}
+                            ${item.warranty_of ? `<span class="tag tag-warranty-${item.warranty_result}">${item.warranty_result == "negada" && String(item.warranty_note).indexOf("vencida") >= 0 ? "Retorno fora da garantia" : (WARRANTY_RESULTS[item.warranty_result] || "Garantia")} &middot; O.S #${item.warranty_of}</span>` : ""}
+                            ${item.status == "entregue" && item.warranty_until ? `<span class="tag ${item.in_warranty == 1 ? "tag-warranty-ok" : ""}">${item.in_warranty == 1 ? "Garantia até " + formatShortDate(item.warranty_until) : "Garantia vencida"}</span>` : ""}
+                            ${item.signed_at ? `<span class="tag tag-signed" title="Assinada pelo cliente">✍ Assinada</span>` : ""}
+                            ${Number(item.returns_count) > 0 ? `<span class="tag tag-late">${item.returns_count} retorno${item.returns_count > 1 ? "s" : ""}</span>` : ""}
                             ${Number(item.photos_count) > 0 ? `<span class="tag">${item.photos_count} foto${item.photos_count > 1 ? "s" : ""}</span>` : ""}
                             <span class="tag tag-money">${formatMoney(item.price)}${Number(item.parts_cost) > 0 || Number(item.price) > 0 ? ` &middot; lucro ${formatMoney(profit)}` : ""}</span>
                         </p>
@@ -170,15 +187,17 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
             });
 
             document.getElementById("count-late").textContent = data.filter(item => item.is_late == 1).length;
+            document.getElementById("count-warranty").textContent = data.filter(item => item.warranty_of && !["entregue", "cancelada"].includes(item.status)).length;
         };
 
         const applyFilters = () => {
             const searchTerms = searchInput.value.toLowerCase().split(' ').filter(term => term.trim() !== '');
 
             const filteredList = data.filter(item => {
-                const text = `#${item.id} ${item.id} ${item.name} ${item.cpf} ${item.phone} ${item.model} ${item.imei} ${item.defect} ${item.service} ${item.parts_list ?? ""}`.toLowerCase();
+                const text = `#${item.id} ${item.id} ${item.warranty_of ? "garantia retorno" : ""} ${item.name} ${item.cpf} ${item.phone} ${item.model} ${item.imei} ${item.defect} ${item.service} ${item.parts_list ?? ""}`.toLowerCase();
                 const matchesSearch = searchTerms.every(term => text.includes(term));
-                const matchesStatus = currentStatus === "" || item.status == currentStatus || (currentStatus == "late" && item.is_late == 1);
+                const matchesStatus = currentStatus === "" || item.status == currentStatus || (currentStatus == "late" && item.is_late == 1)
+                    || (currentStatus == "warranty" && item.warranty_of && !["entregue", "cancelada"].includes(item.status));
 
                 return matchesSearch && matchesStatus;
             });

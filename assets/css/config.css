@@ -125,6 +125,72 @@
     margin-bottom: 6px;
 }
 
+.module-access-list{
+    display: grid;
+    gap: 12px;
+}
+
+.module-access-row{
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(240px, 1fr);
+    gap: 20px;
+    align-items: start;
+    padding: 14px;
+    border: 1px solid var(--bg-input);
+    border-radius: 12px;
+}
+
+.module-access-account{
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    overflow-wrap: anywhere;
+}
+
+.module-access-account small{
+    color: var(--font-color-1);
+}
+
+.module-access-account .device-access{
+    margin-top: 8px;
+    color: var(--font-color-2);
+}
+
+.module-access-account form{
+    margin-top: 8px;
+}
+
+.module-access-account .button{
+    width: auto;
+    margin: 0;
+}
+
+.module-access-form{
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    align-items: end;
+}
+
+.module-access-form .switch-row{
+    grid-column: 1 / -1;
+    padding: 0 0 8px;
+    border-top: 0;
+}
+
+.module-access-form .label{
+    margin: 0;
+}
+
+.module-access-form .input{
+    margin: 0;
+}
+
+.module-access-form .button{
+    width: auto;
+    margin: 0;
+}
+
 .settings-card-title{
     display: flex;
     align-items: center;
@@ -488,6 +554,10 @@
     .settings-layout{
         grid-template-columns: 1fr;
         width: 95%;
+    }
+
+    .module-access-row{
+        grid-template-columns: 1fr;
     }
 
     .settings-nav{
@@ -1041,4 +1111,13 @@
 .wa-server summary > .tag{
     white-space: nowrap;
     flex-shrink: 0;
+}
+
+.badge-alteracao{
+    background-color: #0e7490;
+    color: #fff;
+}
+
+.message-preview p{
+    white-space: pre-line;
 }
