@@ -7,6 +7,8 @@
         "mensagens" => ["/configuracoes/mensagens", "Mensagens do WhatsApp", "Textos enviados aos clientes", '<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>'],
         "impressao" => ["/configuracoes/impressao", "Impressão", "O que sai na O.S impressa", '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>'],
         "estoque" => ["/configuracoes/estoque", "Estoque e cadastros", "Alertas, marcas e modelos", '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>'],
+        "whatsapp" => ["/configuracoes/whatsapp", "WhatsApp", "Conexão e envio automático", '<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/>'],
+        "email" => ["/configuracoes/email", "E-mail", "Envio do link de nova senha", '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
         "backup" => ["/configuracoes/backup", "Backup", "Cópia do banco de dados", '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/>']
     ];
 ?>

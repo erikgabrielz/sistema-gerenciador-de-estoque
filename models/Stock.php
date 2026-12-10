@@ -141,7 +141,7 @@
                 $price = $sql->fetch();
 
                 $sale = new Sale();
-                $response = $sale->add($price["price"]);
+                $response = $sale->add($price["price"], (int) $id);
             }
 
             return $response;
@@ -169,5 +169,14 @@
             $rows = $this->connect->query("SELECT `".$column."` AS id, COUNT(*) AS total FROM ".$this->table." GROUP BY `".$column."`")->fetchAll();
 
             return array_column($rows, "total", "id");
+        }
+
+        // Linha do estoque com os ids (marca, categoria...) em vez dos nomes: usado na edição
+        public function getRawById($id){
+            $sql = $this->connect->prepare("SELECT * FROM ".$this->table." WHERE id = :id");
+            $sql->bindValue(":id", (int) $id);
+            $sql->execute();
+
+            return $sql->fetch();
         }
     }

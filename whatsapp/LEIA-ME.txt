@@ -1,0 +1,39 @@
+SERVIÇO DO WHATSAPP - ManutençãoPro
+===================================
+
+Envia sozinho a mensagem do status da O.S para o cliente. Cada loja do sistema
+conecta o próprio WhatsApp (QR code em Configurações > WhatsApp) e as mensagens
+saem do número dela. Um único serviço atende todas as lojas.
+
+O serviço roda num computador que fica ligado (pode ser o PC da loja). A hospedagem
+do sistema NÃO precisa ter Node.js.
+
+1. Instale o Node.js (versão LTS): https://nodejs.org
+2. Dê dois cliques em iniciar-whatsapp.bat (na primeira vez ele instala o que precisa).
+   A janela mostra o TOKEN.
+
+Se o sistema está numa hospedagem (ProFreeHost, etc.):
+3. Crie uma conta grátis em https://ngrok.com, instale o ngrok e rode uma vez
+   "ngrok config add-authtoken SEU_TOKEN".
+4. Dê dois cliques em iniciar-tunel.bat. Ele mostra um endereço fixo
+   (https://...ngrok-free.dev).
+5. No sistema, entre como administrador em Configurações > WhatsApp > Servidor do
+   WhatsApp, cole o endereço e o token e clique em "Salvar e testar".
+
+Se o sistema roda neste mesmo computador (XAMPP), pule os passos 3 a 5.
+
+Depois, cada loja abre Configurações > WhatsApp, lê o QR code com o celular
+(WhatsApp > Dispositivos conectados > Conectar dispositivo) e liga
+"Enviar mensagens automaticamente".
+
+Deixe as janelas abertas. Para abrirem junto com o Windows: aperte Win+R, digite
+shell:startup e coloque ali atalhos do iniciar-whatsapp.bat e do iniciar-tunel.bat.
+Se o computador desligar, as mensagens não saem (o sistema avisa na hora).
+
+Não apague nem envie para o git a pasta "sessao" e o arquivo "token.txt":
+são o login do WhatsApp das lojas. Quem tiver o token consegue mandar mensagens
+pelos WhatsApps conectados, então não compartilhe.
+
+Cuidado: é uma conexão não-oficial do WhatsApp. Use só para avisar os clientes
+sobre os serviços deles. Mandar muitas mensagens para quem não espera pode fazer
+o WhatsApp bloquear o número.

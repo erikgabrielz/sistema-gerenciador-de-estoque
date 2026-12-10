@@ -22,4 +22,215 @@
 }
 
 
+/* ---------- Estoque (visual novo) ---------- */
+.stock-page .title{
+    gap: 12px;
+}
 
+.stock-kpis{
+    margin-bottom: 12px;
+}
+
+.stock-toolbar{
+    width: var(--max-width);
+    margin: 0 auto 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    .status-filter{
+        justify-content: flex-start;
+        padding: 0;
+    }
+}
+
+.stock-list{
+    width: var(--max-width);
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 10px;
+}
+
+.stock-card{
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "info numbers" "actions actions";
+    gap: 12px;
+    background-color: #1f1f1f;
+    border: 1px solid var(--bg-input);
+    border-left: 4px solid #22c55e;
+    border-radius: 16px;
+    padding: 14px 16px;
+    color: var(--font-color-2);
+
+    h3{
+        font-size: 11pt;
+        line-height: 1.3;
+    }
+
+    &.stock-low{ border-left-color: #f59e0b; }
+    &.stock-out{ border-left-color: #ef4444; opacity: .85; }
+}
+
+.stock-info{
+    grid-area: info;
+    min-width: 0;
+}
+
+.stock-numbers{
+    grid-area: numbers;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+
+    strong{
+        font-size: 13pt;
+    }
+}
+
+.stock-qty{
+    font-size: 8pt;
+    font-weight: 700;
+    border-radius: 50px;
+    padding: 2px 10px;
+    background-color: #14532d;
+    color: #bbf7d0;
+}
+
+.stock-low .stock-qty{ background-color: #78350f; color: #fde68a; }
+.stock-out .stock-qty{ background-color: #7f1d1d; color: #fecaca; }
+
+.stock-actions{
+    grid-area: actions;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    border-top: 1px solid #2a2a2a;
+    padding-top: 10px;
+
+    .icon-button{
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--font-color-2);
+    }
+}
+
+.stock-sell{
+    flex: 1;
+    height: 36px;
+    margin: 0;
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tag-soft{
+    background-color: transparent !important;
+    border: 1px solid #3a3a3a;
+    color: var(--font-color-1);
+}
+
+.empty-state{
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 40px 20px;
+    background-color: #1f1f1f;
+    border: 1px dashed #3a3a3a;
+    border-radius: 16px;
+    color: var(--font-color-1);
+
+    .button{
+        width: auto;
+        padding: 0 20px;
+    }
+}
+
+/* ---------- Cards escuros nas listas de O.S e clientes ---------- */
+#orders-items .item,
+#home-items .client-card{
+    background-color: #1f1f1f;
+    border: 1px solid var(--bg-input);
+    border-radius: 16px;
+    color: var(--font-color-2);
+
+    .item-title{
+        color: var(--font-color-2);
+    }
+
+    .order-muted{
+        color: var(--font-color-1);
+        opacity: 1;
+    }
+
+    .tag{
+        background-color: var(--bg-input);
+        color: var(--font-color-2);
+    }
+
+    .tag-late{ background-color: #dc2626; }
+    .tag-today{ background-color: #d97706; }
+    .tag-ok{ background-color: #166534; }
+
+    .tag-money{
+        background-color: #262626 !important;
+        border: 1px solid #3a3a3a;
+    }
+
+    .item-action .button:not(.button-whatsapp){
+        background-color: var(--bg-input);
+    }
+
+    .item-action .button:not(.button-whatsapp):hover{
+        background-color: #4b4b4b;
+    }
+
+    .tracking-link{
+        color: #60a5fa;
+    }
+}
+
+#home-items:has(.client-card){
+    width: var(--max-width);
+    gap: 10px;
+}
+
+@media only screen and (max-width: 600px){
+    .stock-list, .stock-toolbar{
+        width: 95%;
+    }
+
+    .stock-list{
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Formulário do estoque */
+.stock-total{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background-color: var(--bg-color);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-top: 15px;
+
+    span{
+        color: var(--font-color-1);
+        font-size: 9pt;
+    }
+
+    strong{
+        font-size: 15pt;
+    }
+}
+
+#form-items .select2-container{
+    width: 100% !important;
+}

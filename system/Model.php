@@ -6,7 +6,10 @@
             global $config;
 
             try{
-                $this->connect = new PDO("mysql:dbname=".$config['dbname'].";host=".$config['host'], $config['dbuser'], $config['dbpass']);
+                // Timeout curto: se o MySQL travar, a página mostra o erro em vez de ficar carregando para sempre
+                $this->connect = new PDO("mysql:dbname=".$config['dbname'].";host=".$config['host'], $config['dbuser'], $config['dbpass'], [
+                    PDO::ATTR_TIMEOUT => 5
+                ]);
                 $this->connect->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
 
                 // MySQL no mesmo fuso do PHP, senão NOW() e os filtros por data do financeiro não batem

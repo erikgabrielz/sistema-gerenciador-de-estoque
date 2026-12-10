@@ -1,65 +1,68 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo $title; ?></title>
+<?php require("views/login/top.php"); ?>
 
-    <link rel="shortcut icon" href="<?php echo BASE_URL; ?>/assets/media/tool.png" />
+<?php if(!$account): ?>
 
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/login.css">
+    <div class="auth-icon">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </div>
+    <h2>Link inválido ou expirado</h2>
+    <p class="auth-hint">Este link já foi usado ou passou do prazo de <?php echo PasswordReset::MINUTES; ?> minutos. Peça um novo para continuar.</p>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
+    <a class="button auth-submit" href="/redefinir">Pedir novo link</a>
+    <a class="auth-link" href="/login">Voltar para o login</a>
 
-    <noscript>Você precisa habilitar o JavaScript para acessar a página</noscript>
-</head>
-<body>
-    <?php 
-        if(isset($_SESSION['user-logged'])){
-            header("Location: /");
-        }
-    ?>
+<?php else: ?>
 
-    <section class="flex center column container">
-        <article class="flex center" id="icon">
-            <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/tool.png"/>
-            <p><?php echo APP_NAME; ?></p>
-        </article>
+    <div class="auth-icon">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+    </div>
+    <h2>Criar nova senha</h2>
+    <p class="auth-hint">Conta: <strong><?php echo $e($account['name']); ?></strong> (<?php echo $e($account['user']); ?>). A senha precisa ter 8 caracteres.</p>
 
-        <article id="form">
-            <form id="form-updatePassword" action="<?php echo BASE_URL."/login/auth"?> " method="POST" valid="true">
-                
-                <input class="input" type="password" name="password" id="password" placeholder="Nova senha" maxlength="8" required-input />
-                <div class="validate-message" id="password-message">
-                    <?php
-                        if(isset($_SESSION['password-message'])){
-                            echo $_SESSION['password-message'];
-                        }
-                    ?>
-                </div>
+    <form id="form-new-password" action="<?php echo BASE_URL; ?>/redefinir/salvar" method="POST" novalidate>
+        <input type="hidden" name="token" value="<?php echo $e($token); ?>" />
 
-                <input class="input" type="password" name="confirm-password" id="confirm-password" placeholder="Confirme a nova senha" maxlength="8" required-input/>
-                <div class="validate-message" id="confirm-password-message">
-                    <?php
-                        if(isset($_SESSION['confirm-password-message'])){
-                            echo $_SESSION['confirm-password-message'];
-                        }
-                    ?>
-                </div>
-                
-                <input class="button"type="submit" value="Alterar senha" />
+        <label class="auth-label" for="password">Nova senha</label>
+        <div class="password-field">
+            <input class="input" type="password" name="password" id="password" placeholder="8 caracteres" maxlength="8" autocomplete="new-password" autofocus />
+            <button type="button" class="password-toggle" aria-label="Mostrar senha" title="Mostrar senha">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+        </div>
+        <div class="validate-message" id="password-message"></div>
 
-                <p class="link"><a href="/login">Entrar</a></p>
-            </form>
-        </article>
-    </section>
+        <label class="auth-label" for="confirm-password">Confirme a nova senha</label>
+        <div class="password-field">
+            <input class="input" type="password" name="confirm-password" id="confirm-password" placeholder="Repita a senha" maxlength="8" autocomplete="new-password" />
+            <button type="button" class="password-toggle" aria-label="Mostrar senha" title="Mostrar senha">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+        </div>
+        <div class="validate-message" id="confirm-password-message"></div>
 
-    <footer>
-        <script src="<?php echo BASE_URL; ?>/assets/js/config.js"></script>
-        <script src="<?php echo BASE_URL; ?>/assets/js/passwordValid.js"></script>
-    </footer>
-</body>
-</html>
+        <button class="button auth-submit" type="submit">Salvar nova senha</button>
+    </form>
+
+    <script>
+        // Confere antes de enviar: 8 caracteres e as duas iguais
+        document.getElementById("form-new-password").addEventListener("submit", event => {
+            const password = document.getElementById("password");
+            const confirm = document.getElementById("confirm-password");
+            const passwordMsg = document.getElementById("password-message");
+            const confirmMsg = document.getElementById("confirm-password-message");
+
+            passwordMsg.textContent = password.value.length !== 8 ? "A senha deve ter 8 caracteres." : "";
+            confirmMsg.textContent = confirm.value !== password.value ? "As senhas não conferem." : "";
+
+            password.classList.toggle("input-invalid", passwordMsg.textContent !== "");
+            confirm.classList.toggle("input-invalid", confirmMsg.textContent !== "");
+
+            if (passwordMsg.textContent || confirmMsg.textContent) {
+                event.preventDefault();
+            }
+        });
+    </script>
+
+<?php endif; ?>
+
+<?php require("views/login/bottom.php"); ?>

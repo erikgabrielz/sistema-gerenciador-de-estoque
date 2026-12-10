@@ -7,68 +7,70 @@
 
     <link rel="shortcut icon" href="<?php echo BASE_URL; ?>/assets/media/tool.png" />
 
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/login.css">
-
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <noscript>Você precisa habilitar o JavaScript para acessar a página</noscript>
+    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/login.css">
 </head>
-<body>
-    <?php 
-        if(isset($_COOKIE['user-logged'])){
-            header("Location: /");
-        }
-    ?>
+<body class="auth-body">
+    <noscript><p class="auth-noscript">Você precisa habilitar o JavaScript para acessar o sistema.</p></noscript>
 
-    <section class="flex center column container">
-        <article class="flex center" id="icon">
-            <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/tool.png"/>
-            <p><?php echo APP_NAME; ?></p>
+    <?php if(isset($_SESSION['message']) && !empty($_SESSION['message'])): ?>
+        <article id="home-msg" class="alert-msg <?php echo $_SESSION['message']['status'] == "success" ? "success" : "error"; ?>">
+            <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
         </article>
+    <?php endif; ?>
 
-        <?php if(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "success"): ?>
-            <article id="home-msg" class="alert-msg success">
-                <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
-            </article>
-        <?php elseif(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "error"): ?>
-            <article id="home-msg" class="alert-msg error">
-                <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
-            </article>
-        <?php endif; ?>
+    <main class="auth">
+        <div class="auth-brand">
+            <div class="auth-logo"><img src="<?php echo BASE_URL; ?>/assets/media/tool.png" alt="" /></div>
+            <h1><?php echo APP_NAME; ?></h1>
+            <p>Gestão de assistência técnica</p>
+        </div>
 
-        <article id="form">
-            <form id="form-login" action="<?php echo BASE_URL."/login/auth"?> " method="POST" valid="true">
-                
-                <input class="input" type="text" name="user" id="user" placeholder="Nome de usuário" value="<?php echo isset($_SESSION['input-name']) ? $_SESSION['input-name'] : ""; ?>" maxlength="4" required-input />
-                <div class="validate-message" id="user-message">
-                    <?php
-                        if(isset($_SESSION['user-message'])){
-                            echo $_SESSION['user-message'];
-                        }
-                    ?>
+        <section class="auth-card">
+            <h2>Entrar</h2>
+            <p class="auth-hint">Use seu usuário e senha de acesso.</p>
+
+            <form id="form-login" action="<?php echo BASE_URL."/login/auth"; ?>" method="POST" valid="true" autocomplete="on">
+                <label class="auth-label" for="user">Usuário</label>
+                <input class="input" type="text" name="user" id="user" placeholder="Seu usuário (4 letras)" value="<?php echo isset($_SESSION['input-name']) ? htmlspecialchars($_SESSION['input-name']) : ""; ?>" maxlength="4" autocomplete="username" autofocus required-input />
+                <div class="validate-message" id="user-message"><?php echo isset($_SESSION['user-message']) ? $_SESSION['user-message'] : ""; ?></div>
+
+                <label class="auth-label" for="password">Senha</label>
+                <div class="password-field">
+                    <input class="input" type="password" name="password" id="password" placeholder="Sua senha" maxlength="8" autocomplete="current-password" required-input />
+                    <button type="button" class="password-toggle" aria-label="Mostrar senha" title="Mostrar senha">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
                 </div>
+                <div class="validate-message" id="password-message"><?php echo isset($_SESSION['password-message']) ? $_SESSION['password-message'] : ""; ?></div>
 
-                <input class="input" type="password" name="password" id="password" placeholder="Senha" maxlength="8" required-input/>
-                <div class="validate-message" id="password-message">
-                    <?php
-                        if(isset($_SESSION['password-message'])){
-                            echo $_SESSION['password-message'];
-                        }
-                    ?>
-                </div>
-
-                <input class="button" type="submit" value="Iniciar sessão" />
-                <p class="link"><a href="/redefinir">Esqueceu a senha?</a></p>
+                <button class="button auth-submit" type="submit">Entrar</button>
             </form>
-        </article>
-    </section>
 
-    <footer>
-        <script src="<?php echo BASE_URL; ?>/assets/js/config.js"></script>
-        <script src="<?php echo BASE_URL; ?>/assets/js/ValidateInputs.js"></script>
-    </footer>
+            <a class="auth-link" href="/redefinir">Esqueceu a senha?</a>
+        </section>
+
+        <p class="auth-footer">&copy; <?php echo date("Y")." ".APP_NAME; ?></p>
+    </main>
+
+    <script>
+        // Mostrar / esconder a senha
+        document.querySelectorAll(".password-toggle").forEach(button => {
+            button.addEventListener("click", () => {
+                const input = button.parentElement.querySelector("input");
+                const show = input.type === "password";
+                input.type = show ? "text" : "password";
+                button.classList.toggle("active", show);
+                button.setAttribute("aria-label", show ? "Esconder senha" : "Mostrar senha");
+                input.focus();
+            });
+        });
+    </script>
+    <script src="<?php echo BASE_URL; ?>/assets/js/ValidateInputs.js"></script>
+    <script src="<?php echo BASE_URL; ?>/assets/js/hideNotifications.js"></script>
 </body>
 </html>

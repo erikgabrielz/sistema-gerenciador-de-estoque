@@ -98,8 +98,14 @@
             if($return){
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "Operação realizada com sucesso!"
+                    "text" => "Item adicionado ao estoque!"
                 ];
+            }
+
+            // "Salvar e adicionar outro" volta para o formulário
+            if($return && isset($_POST['next']) && $_POST['next'] == "another"){
+                header("Location: /home/add");
+                exit();
             }
 
             header("Location: /");
@@ -132,6 +138,7 @@
 
             $stock = new Stock();
             $data["item"] = $stock->getStock($id);
+            $data["raw"] = $stock->getRawById($id);
 
             $this->loadView("home/editProduct", $data);
         }

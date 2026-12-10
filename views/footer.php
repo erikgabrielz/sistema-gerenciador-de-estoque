@@ -49,6 +49,7 @@
         <script src="<?php echo BASE_URL; ?>/assets/js/quickAdd.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/database.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/clientForm.js"></script>
+        <script src="<?php echo BASE_URL; ?>/assets/js/stockForm.js"></script>
     </footer>
 </body>
 </html>

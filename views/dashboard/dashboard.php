@@ -176,7 +176,7 @@
         <article class="panel">
             <div class="panel-header">
                 <h2>Estoque baixo</h2>
-                <a href="/">ver estoque</a>
+                <a href="/?filtro=low">ver estoque</a>
             </div>
             <?php if(empty($low_stock)): ?>
                 <p class="empty">Nenhuma peça acabando.</p>

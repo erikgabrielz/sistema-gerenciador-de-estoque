@@ -1,23 +1,25 @@
 <?php
     require_once("views/header.php");
+
+    $money = function($v){ return "R$ ".number_format((float) $v, 2, ",", "."); };
+    $e = function($v){ return htmlspecialchars((string) $v); };
+
+    $services = $statistics['orders'];
+    $sales = $statistics['sales'];
+    $stockStats = $statistics['stock'];
+
+    $revenue = (float) $services['total_price'] + (float) $sales['total_price'];
 ?>
 
-<section class="container">
+<section class="container finance-page">
     <article class="title-container">
-        <div class="flex justify center title">
-            <h1>Financeiro</h1>
+        <div class="flex justify center title wrap">
+            <div>
+                <h1>Financeiro</h1>
+                <p class="subtitle-muted"><?php echo $e($periodLabel); ?><?php echo $period != "personalizado" ? " · ".date("d/m/Y", strtotime($start)).($start != $end ? " a ".date("d/m/Y", strtotime($end)) : "") : ""; ?></p>
+            </div>
+            <a class="button button-primary button-text" href="/financeiro/relatorios<?php echo $period == "personalizado" ? "?inicio=".$e($start)."&fim=".$e($end) : "?periodo=".$e($period); ?>">Relatórios</a>
         </div>
-    </article>
-
-    <article class="finance-filter">
-        <h3>Buscar por datas: (inicial / final)</h3>
-        <form class="flex wrap" method="POST">
-            <input class="input" type="date" name="start" value="<?php echo isset($_POST['start']) ? $_POST['start'] : "" ?>" />
-            <input class="input" type="date" name="end" value="<?php echo isset($_POST['end']) ? $_POST['end'] : "" ?>" />
-            <input type="submit" class="button" value="Buscar"/>
-            <?php echo isset($_POST['start'])  && isset($_POST['end']) ? '<a href="/financeiro/limparFiltros" class="button">Limpar filtros</a>' : "" ?>
-        </form>
-        
     </article>
 
     <?php if(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "success"): ?>
@@ -30,49 +32,102 @@
         </article>
     <?php endif; ?>
 
-    <article class="flex wrap center" id="statistics">
-        <?php if(!isset($_POST['start']) && !isset($_POST['end'])): ?>
-            <div class="item flex center column">
-                <p>Produtos no estoque:</p>
-                <span class="numbers"><?php echo $statistics["stock"]["total_quantity"]; ?></span>
-            </div>
-
-            <div class="item flex center column">
-                <p>Total investido:</p>
-                <span class="numbers"><?php echo "R$ ".number_format($statistics["stock"]["total_price"], 2, ",", "."); ?></span>
-            </div>
-        <?php endif; ?>
-        
-        <div class="item flex center column">
-            <p>Vendas no período:</p>
-            <span class="numbers"><?php echo $statistics["sales"]["total_sales"]; ?></span>
+    <!-- Período -->
+    <article class="finance-period">
+        <div class="status-filter flex wrap">
+            <?php foreach($presets as $key => $preset): ?>
+                <a class="chip <?php echo $period == $key ? "active" : ""; ?>" href="/financeiro?periodo=<?php echo $key; ?>"><?php echo $preset[0]; ?></a>
+            <?php endforeach; ?>
         </div>
 
-        <div class="item flex center column">
-            <p>Total vendido no período:</p>
-            <span class="numbers"><?php echo "R$ ".number_format($statistics["sales"]["total_price"], 2, ",", "."); ?></span>
-        </div>
+        <form class="finance-dates" method="GET" action="/financeiro">
+            <input class="input input-date" type="date" name="inicio" value="<?php echo $e($start); ?>" max="<?php echo date("Y-m-d"); ?>" aria-label="Data inicial" />
+            <span>até</span>
+            <input class="input input-date" type="date" name="fim" value="<?php echo $e($end); ?>" max="<?php echo date("Y-m-d"); ?>" aria-label="Data final" />
+            <button class="button button-secondary" type="submit">Aplicar</button>
+        </form>
+    </article>
 
-        <div class="item flex center column">
-            <p>Serviços concluídos:</p>
-            <span class="numbers"><?php echo $statistics["orders"]["total_orders"]; ?></span>
+    <!-- Resumo do período -->
+    <article class="kpis">
+        <div class="kpi kpi-purple">
+            <span class="kpi-label">Entradas no período</span>
+            <strong><?php echo $money($revenue); ?></strong>
+            <small>serviços + vendas do estoque</small>
         </div>
-
-        <div class="item flex center column">
-            <p>Custo de peças nos serviços:</p>
-            <span class="numbers"><?php echo "R$ ".number_format($statistics["orders"]["total_cost"], 2, ",", "."); ?></span>
+        <div class="kpi kpi-green">
+            <span class="kpi-label">Lucro com serviços</span>
+            <strong class="<?php echo $services['total_profit'] < 0 ? "negative" : ""; ?>"><?php echo $money($services['total_profit']); ?></strong>
+            <small>valor cobrado − custo das peças</small>
         </div>
-
-        <div class="item flex center column">
-            <p>Lucro com serviços:</p>
-            <span class="numbers"><?php echo "R$ ".number_format($statistics["orders"]["total_profit"], 2, ",", "."); ?></span>
+        <div class="kpi">
+            <span class="kpi-label">Serviços concluídos</span>
+            <strong><?php echo (int) $services['total_orders']; ?></strong>
+            <small>ticket médio <?php echo $money($services['total_orders'] > 0 ? $services['total_price'] / $services['total_orders'] : 0); ?></small>
+        </div>
+        <div class="kpi">
+            <span class="kpi-label">Vendas do estoque</span>
+            <strong><?php echo (int) $sales['total_sales']; ?></strong>
+            <small><?php echo $money($sales['total_price']); ?> vendidos</small>
         </div>
     </article>
+
+    <div class="finance-grid">
+        <article class="panel">
+            <h2>Serviços</h2>
+            <div class="finance-lines">
+                <div><span>Faturamento</span><strong><?php echo $money($services['total_price']); ?></strong></div>
+                <div><span>Custo das peças</span><strong class="negative">− <?php echo $money($services['total_cost']); ?></strong></div>
+                <div class="total"><span>Lucro</span><strong class="<?php echo $services['total_profit'] < 0 ? "negative" : "positive"; ?>"><?php echo $money($services['total_profit']); ?></strong></div>
+            </div>
+            <?php if($services['total_price'] > 0): ?>
+                <?php $margin = round($services['total_profit'] / $services['total_price'] * 100); ?>
+                <div class="margin-bar" title="Margem de lucro dos serviços">
+                    <span style="width: <?php echo max(0, min(100, $margin)); ?>%"></span>
+                </div>
+                <p class="details-muted">Margem de lucro: <strong><?php echo $margin; ?>%</strong></p>
+            <?php endif; ?>
+        </article>
+
+        <article class="panel">
+            <h2>Estoque agora</h2>
+            <div class="finance-lines">
+                <div><span>Unidades em estoque</span><strong><?php echo (int) $stockStats['total_quantity']; ?></strong></div>
+                <div><span>Valor investido</span><strong><?php echo $money($stockStats['total_price']); ?></strong></div>
+            </div>
+            <p class="details-muted">O estoque não depende do período: mostra a situação de hoje.</p>
+            <a class="label-link" href="/">Ver estoque &rarr;</a>
+        </article>
+
+        <article class="panel finance-orders">
+            <div class="panel-header">
+                <h2>Serviços concluídos no período</h2>
+                <span class="details-muted"><?php echo count($finished); ?><?php echo count($finished) >= 50 ? "+" : ""; ?></span>
+            </div>
+
+            <?php if(empty($finished)): ?>
+                <p class="empty">Nenhum serviço concluído neste período.</p>
+            <?php else: ?>
+                <div class="finance-table">
+                    <div class="finance-row finance-head">
+                        <span>O.S</span><span>Cliente / aparelho</span><span>Concluída</span><span>Cobrado</span><span>Lucro</span>
+                    </div>
+                    <?php foreach($finished as $item): ?>
+                        <?php $profit = $item['price'] - $item['parts_cost']; ?>
+                        <button type="button" class="finance-row" onclick="openOrderDetails(<?php echo (int) $item['id']; ?>)">
+                            <span>#<?php echo (int) $item['id']; ?></span>
+                            <span class="finance-client"><strong><?php echo $e($item['name']); ?></strong><small><?php echo $e($item['model']); ?></small></span>
+                            <span><?php echo date("d/m", strtotime($item['finished_at'])); ?></span>
+                            <span><?php echo $money($item['price']); ?></span>
+                            <span class="<?php echo $profit < 0 ? "negative" : "positive"; ?>"><?php echo $money($profit); ?></span>
+                        </button>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </article>
+    </div>
 </section>
 
 <?php
-
     require_once("views/footer.php");
-
 ?>
-

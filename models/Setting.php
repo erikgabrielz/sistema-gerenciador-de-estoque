@@ -39,7 +39,28 @@
             "print_footer" => "",
 
             // Estoque
-            "low_stock_limit" => "1"
+            "low_stock_limit" => "1",
+
+            // E-mail (SMTP) usado para "Esqueceu a senha?"
+            "smtp_host" => "",
+            "smtp_port" => "587",
+            "smtp_secure" => "tls",
+            "smtp_user" => "",
+            "smtp_pass" => "",
+            "smtp_from" => "",
+            "smtp_from_name" => "",
+
+            // WhatsApp automático (envia a mensagem do status quando a O.S muda)
+            // wa_server_*: endereço e token do serviço, gravados como configuração geral (user_id 0)
+            "wa_server_url" => "",
+            "wa_server_token" => "",
+            "wa_enabled" => "0",
+            "wa_auto_aguardando_aprovacao" => "1",
+            "wa_auto_aberta" => "1",
+            "wa_auto_em_andamento" => "1",
+            "wa_auto_concluida" => "1",
+            "wa_auto_entregue" => "1",
+            "wa_auto_cancelada" => "1"
         ];
 
         public function __construct(){
@@ -111,6 +132,44 @@
             $values = $setting->getAll($user_id);
 
             return isset($values[$name]) ? $values[$name] : "";
+        }
+
+        // Dados do SMTP no formato do Mailer. Usa o do próprio usuário;
+        // se ele não configurou, usa o de um administrador que tenha configurado.
+        public function smtpConfig($user_id = 0){
+            $owner = $user_id;
+
+            if(empty($user_id) || $this->getAll($user_id)['smtp_host'] === ""){
+                $sql = $this->connect->prepare("
+                    SELECT s.user_id FROM ".$this->table." s
+                    INNER JOIN users u ON u.id = s.user_id
+                    WHERE s.name = 'smtp_host' AND s.value <> ''
+                    ORDER BY (u.level = 1) DESC, u.id
+                    LIMIT 1
+                ");
+                $sql->execute();
+                $owner = $sql->fetchColumn();
+            }
+
+            if(empty($owner)){
+                return false;
+            }
+
+            $values = $this->getAll($owner);
+
+            if($values['smtp_host'] === "" || $values['smtp_user'] === ""){
+                return false;
+            }
+
+            return [
+                "host" => $values['smtp_host'],
+                "port" => $values['smtp_port'],
+                "secure" => $values['smtp_secure'],
+                "user" => $values['smtp_user'],
+                "pass" => $values['smtp_pass'],
+                "from" => $values['smtp_from'],
+                "from_name" => $values['smtp_from_name'] !== "" ? $values['smtp_from_name'] : $values['store_name']
+            ];
         }
 
         // Texto da garantia com o número de dias no lugar de {dias}

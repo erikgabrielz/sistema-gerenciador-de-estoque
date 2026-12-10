@@ -1,42 +1,203 @@
-body{
-    background-color: var(--bg-color);
+/* ---------- Telas de entrada (login / esqueci a senha) ---------- */
+.auth-body{
+    min-height: 100vh;
+    background:
+        radial-gradient(circle at 20% 0%, rgba(59, 130, 246, .14), transparent 45%),
+        radial-gradient(circle at 90% 100%, rgba(139, 92, 246, .12), transparent 45%),
+        var(--bg-color);
     font-family: 'Montserrat', sans-serif;
+    color: var(--font-color-2);
 }
 
-.container{
-    height: 90vh;
+.auth{
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 30px 16px;
 }
 
-#icon{
-    margin-bottom: 30px;
+.auth-brand{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 22px;
+    text-align: center;
+
+    h1{
+        font-size: 20pt;
+    }
 
     p{
-        color: var(--font-color-2);
-        font-size: 20pt;
-        margin-left: 10px;
+        color: var(--font-color-1);
+        font-size: 10pt;
     }
 }
 
-#form{
-    max-width: 450px;
-    width: 80%;
+.auth-logo{
+    width: 64px;
+    height: 64px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 30px rgba(59, 130, 246, .3);
+
+    img{
+        width: 34px;
+        height: 34px;
+    }
 }
 
-.input{
-    margin: 10px 0px 0px 0px;
+.auth-card{
+    width: 100%;
+    max-width: 400px;
+    background-color: #1f1f1f;
+    border: 1px solid var(--bg-input);
+    border-radius: 22px;
+    padding: 28px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+
+    h2{
+        font-size: 15pt;
+    }
+
+    form{
+        margin-top: 10px;
+    }
 }
 
-.button{
-    margin-top: 15px;
-}
-
-.link{
-    text-align: center;
-}
-
-a{  
-    display: block;
-    margin-top: 15px;
+.auth-hint{
     color: var(--font-color-1);
+    font-size: 9.5pt;
+    line-height: 1.5;
+    margin-top: 4px;
+}
+
+.auth-label{
+    display: block;
+    font-size: 9pt;
+    font-weight: 600;
+    color: var(--font-color-1);
+    margin: 14px 0 6px 6px;
+}
+
+.auth-card .input{
+    width: 100%;
+    margin: 0;
+}
+
+.auth-card .validate-message{
+    margin-left: 8px;
+}
+
+.password-field{
+    position: relative;
+
+    .input{
+        padding-right: 50px;
+    }
+}
+
+.password-toggle{
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--font-color-1);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &:hover, &.active{
+        color: var(--font-color-2);
+        background-color: rgba(255, 255, 255, .08);
+    }
+}
+
+.auth-submit{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    margin-top: 22px;
+    background-color: var(--font-color-2);
+    color: var(--bg-color);
+    font-weight: 700;
+    font-size: 11pt;
+}
+
+.auth-link{
+    display: block;
     text-align: center;
+    margin-top: 16px;
+    color: var(--font-color-1);
+    font-size: 9pt;
+
+    &:hover{
+        color: var(--font-color-2);
+    }
+}
+
+.auth-icon{
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    background-color: var(--bg-input);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+}
+
+.auth-steps{
+    margin: 16px 0 0 18px;
+    font-size: 9.5pt;
+    line-height: 1.8;
+    color: var(--font-color-2);
+}
+
+.auth-footer{
+    margin-top: 22px;
+    color: #666;
+    font-size: 8pt;
+}
+
+.auth-noscript{
+    color: #fca5a5;
+    text-align: center;
+    padding: 10px;
+}
+
+.auth-notice{
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background-color: rgba(234, 179, 8, .12);
+    border: 1px solid rgba(234, 179, 8, .35);
+    color: #fde68a;
+    font-size: 9pt;
+    line-height: 1.5;
+}
+
+.auth-card .input-invalid{
+    border: 1px solid var(--font-color-error);
+}
+
+.auth-card a.auth-submit{
+    text-decoration: none;
+}
+
+/* Espaço fixo para a mensagem de erro: o formulário não "pula" quando ela aparece */
+.auth-card .validate-message{
+    min-height: 16px;
 }

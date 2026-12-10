@@ -135,6 +135,14 @@ function openOrderDetails(id) {
                             ${data.history.map(item => `<li><span>${HISTORY_LABELS[item.status] || item.status}</span><small>${dateTime(item.created_at)}</small></li>`).join("")}
                         </ul>` : `<p class="details-muted">Sem registros (O.S anterior ao histórico).</p>`}
                     </section>
+
+                    ${data.whatsapp && data.whatsapp.length ? `
+                    <section class="details-section">
+                        <h4>Mensagens automáticas no WhatsApp</h4>
+                        <ul class="details-history">
+                            ${data.whatsapp.map(item => `<li><span>${escape(ORDER_STATUS[item.status] || item.status)} &middot; ${Number(item.ok) ? `<strong class="text-ok">enviada</strong>` : `<strong class="text-error" title="${escape(item.error)}">falhou</strong> <small>${escape(item.error)}</small>`}</span><small>${dateTime(item.created)}</small></li>`).join("")}
+                        </ul>
+                    </section>` : ""}
                 </div>
 
                 <div class="modal-actions details-actions">

@@ -97,8 +97,10 @@ function updatePlaceholderStyle(input, isValid) {
 }
 
 function addValidation(input) {
-    input?.addEventListener("input", () => validateField(input));
-    input?.addEventListener("blur", () => validateField(input));
+    // Ao sair de um campo vazio que nem foi mexido, não mostra erro:
+    // a mensagem empurrava a página e o clique (ex.: "Esqueceu a senha?") caía no lugar errado
+    input?.addEventListener("input", () => { input.dataset.touched = "1"; validateField(input); });
+    input?.addEventListener("blur", () => { if (input.dataset.touched || input.value !== "") validateField(input); });
     input?.addEventListener("change", () => validateField(input));
 }
 

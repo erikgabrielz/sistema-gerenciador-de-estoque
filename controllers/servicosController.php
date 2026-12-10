@@ -92,9 +92,15 @@
                 $orderPhoto = new OrderPhoto();
                 $orderPhoto->upload($order_id, isset($_FILES['photos']) ? $_FILES['photos'] : []);
 
+                // Mensagem automática no WhatsApp (se estiver ligada em Configurações > WhatsApp)
+                $whatsapp = new WhatsApp();
+                $sent = $whatsapp->notifyOrder($order_id, $_SESSION['id']);
+
+                $hint = $data['status'] == "aguardando_aprovacao" && ($sent === null || !$sent['ok']) ? " Envie o link pelo WhatsApp para o cliente aprovar o orçamento." : "";
+
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "Ordem de serviço #".$order_id." cadastrada com sucesso!".($data['status'] == "aguardando_aprovacao" ? " Envie o link pelo WhatsApp para o cliente aprovar o orçamento." : "")
+                    "text" => "Ordem de serviço #".$order_id." cadastrada com sucesso!".$hint.WhatsApp::feedback($sent)
                 ];
             }
 
@@ -268,14 +274,17 @@
                         }
 
                         for($i = 0; $i < $part['quantity']; $i++){
-                            $sale->add($part['cost']);
+                            $sale->add($part['cost'], $part['stock_id'], $id);
                         }
                     }
                 }
 
+                $whatsapp = new WhatsApp();
+                $sent = $whatsapp->notifyOrder($id, $_SESSION['id']);
+
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "O.S #".$id." marcada como \"".ORDER_STATUS[$status]."\"."
+                    "text" => "O.S #".$id." marcada como \"".ORDER_STATUS[$status]."\".".WhatsApp::feedback($sent)
                 ];
             }
 
@@ -312,6 +321,7 @@
                 "parts" => $orderPart->getByOrder($id),
                 "photos" => $photos,
                 "history" => $order->getHistory($id),
+                "whatsapp" => (new WhatsApp())->byOrder($id),
                 "checklist_items" => Setting::checklistItemsFor(json_decode((string) $result[0]['checklist'], true))
             ]);
         }
@@ -326,9 +336,12 @@
             $order = new Order();
 
             if(!empty($id) && $order->approveManually($id)){
+                $whatsapp = new WhatsApp();
+                $sent = $whatsapp->notifyOrder($id, $_SESSION['id']);
+
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "Orçamento da O.S #".$id." aprovado. A O.S voltou para a fila como \"Aberta\"."
+                    "text" => "Orçamento da O.S #".$id." aprovado. A O.S voltou para a fila como \"Aberta\".".WhatsApp::feedback($sent)
                 ];
             }else{
                 $_SESSION['message'] = [

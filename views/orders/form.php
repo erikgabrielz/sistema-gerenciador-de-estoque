@@ -12,10 +12,12 @@
     };
 ?>
 
-<article id="config-form">
-    <form method="POST" id="form-order" action="<?php echo $action; ?>" enctype="multipart/form-data" novalidate>
+<div class="client-page order-page">
+    <form method="POST" id="form-order" class="client-form" action="<?php echo $action; ?>" enctype="multipart/form-data" novalidate>
 
-        <h3 class="form-section">Cliente e aparelho</h3>
+        <article class="settings-card">
+            <h2>Cliente e aparelho</h2>
+
 
         <div class="label-row flex justify center">
             <label class="label" for="client">Cliente *</label>
@@ -72,7 +74,12 @@
             </div>
         </div>
 
-        <h3 class="form-section">Checklist de entrada <small>(como o aparelho chegou)</small></h3>
+        </article>
+
+        <article class="settings-card">
+            <h2>Checklist de entrada</h2>
+            <p class="form-hint">Como o aparelho chegou na loja. Protege a loja em caso de reclamação.</p>
+
 
         <div class="checklist-actions">
             <button class="label-link link-button" type="button" data-check-all="ok">Marcar tudo OK</button>
@@ -117,7 +124,11 @@
         <input type="file" name="photos[]" id="photo-input" accept="image/*" multiple hidden />
         <p class="form-hint">Até 12 fotos. No celular, abre a câmera ou a galeria. As fotos são reduzidas antes de enviar.</p>
 
-        <h3 class="form-section">Serviço</h3>
+        </article>
+
+        <article class="settings-card">
+            <h2>Serviço</h2>
+
 
         <label class="label" for="defect">Defeito relatado pelo cliente *</label>
         <textarea class="input textarea" name="defect" id="defect" rows="3" placeholder="Ex.: tela trincada, touch não funciona"><?php echo $value("defect"); ?></textarea>
@@ -135,7 +146,12 @@
             <?php endforeach; ?>
         </div>
 
-        <h3 class="form-section">Peças utilizadas <small>(opcional)</small></h3>
+        </article>
+
+        <article class="settings-card">
+            <h2>Peças e valores</h2>
+            <p class="form-hint">Peças do estoque ou compradas à parte (opcional). O custo entra no cálculo do lucro.</p>
+
 
         <div class="parts-picker">
             <select class="input" id="part-select">
@@ -193,12 +209,14 @@
         <label class="label" for="notes">Observações internas</label>
         <textarea class="input textarea" name="notes" id="notes" rows="2" placeholder="Ex.: aparelho com arranhões na tampa"><?php echo $value("notes"); ?></textarea>
 
-        <div class="flex justify add-button">
+        </article>
+
+        <div class="settings-actions sticky-actions">
             <a class="button button-secondary" href="/servicos">Cancelar</a>
-            <input class="button" type="submit" value="<?php echo $submitText; ?>" />
+            <button class="button button-primary" type="submit"><?php echo $submitText; ?></button>
         </div>
     </form>
-</article>
+</div>
 
 <script>
     // Peças já vinculadas (na edição)

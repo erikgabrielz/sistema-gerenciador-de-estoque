@@ -1,65 +1,46 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo $title; ?></title>
+<?php require("views/login/top.php"); ?>
 
-    <link rel="shortcut icon" href="<?php echo BASE_URL; ?>/assets/media/tool.png" />
+<div class="auth-icon">
+    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+</div>
 
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/login.css">
+<?php if($sent): ?>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
+    <h2>Verifique seu e-mail</h2>
+    <p class="auth-hint">Se o usuário e o e-mail estiverem corretos, enviamos um link para criar uma senha nova. Ele vale por <?php echo PasswordReset::MINUTES; ?> minutos.</p>
+    <p class="auth-hint">Não chegou? Olhe a caixa de spam ou peça de novo em um minuto.</p>
 
-    <noscript>Você precisa habilitar o JavaScript para acessar a página</noscript>
-</head>
-<body>
-    <?php 
-        if(isset($_SESSION['user-logged'])){
-            header("Location: /");
-        }
-    ?>
+    <a class="button auth-submit" href="/login">Voltar para o login</a>
+    <a class="auth-link" href="/redefinir">Pedir outro link</a>
 
-    <section class="flex center column container">
-        <article class="flex center" id="icon">
-            <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/tool.png"/>
-            <p><?php echo APP_NAME; ?></p>
-        </article>
+<?php else: ?>
 
-        <article id="form">
-            <form id="form-reset" action="<?php echo BASE_URL."/login/auth"?> " method="POST" valid="true">
-                
-                <input class="input" type="text" name="user" id="user" placeholder="Nome de usuário" value="<?php echo isset($_SESSION['input-name']) ? $_SESSION['input-name'] : ""; ?>" maxlength="4" />
-                <div class="validate-message" id="user-message">
-                    <?php
-                        if(isset($_SESSION['user-message'])){
-                            echo $_SESSION['user-message'];
-                        }
-                    ?>
-                </div>
+    <h2>Esqueceu a senha?</h2>
+    <p class="auth-hint">Informe seu usuário e o e-mail da sua conta. Vamos enviar um link para você criar uma senha nova.</p>
 
-                <input class="input" type="email" name="email" id="email" placeholder="E-mail" autocomplete="off" />
-                <div class="validate-message" id="email-message">
-                    <?php
-                        if(isset($_SESSION['email-message'])){
-                            echo $_SESSION['email-message'];
-                        }
-                    ?>
-                </div>
-                
-                <input class="button"type="submit" value="Alterar senha" />
+    <?php if(!$smtpReady): ?>
+        <div class="auth-notice">O envio de e-mail ainda não foi configurado. O administrador pode configurar em <strong>Configurações → E-mail</strong>.</div>
+    <?php endif; ?>
 
-                <p class="link"><a href="/login">Entrar</a></p>
-            </form>
-        </article>
-    </section>
+    <form id="form-reset" action="<?php echo BASE_URL; ?>/redefinir/enviar" method="POST" valid="true">
+        <label class="auth-label" for="user">Usuário</label>
+        <input class="input" type="text" name="user" id="user" placeholder="Seu usuário (4 letras)" value="<?php echo isset($_SESSION['input-name']) ? $e($_SESSION['input-name']) : ""; ?>" maxlength="4" autocomplete="username" autofocus required-input />
+        <div class="validate-message" id="user-message"></div>
 
-    <footer>
-        <script src="<?php echo BASE_URL; ?>/assets/js/config.js"></script>
-        <script src="<?php echo BASE_URL; ?>/assets/js/ValidateInputs.js"></script>
-    </footer>
-</body>
-</html>
+        <label class="auth-label" for="email">E-mail</label>
+        <input class="input" type="email" name="email" id="email" placeholder="email@exemplo.com" value="<?php echo isset($_SESSION['input-email']) ? $e($_SESSION['input-email']) : ""; ?>" maxlength="100" autocomplete="email" required-input />
+        <div class="validate-message" id="email-message"></div>
+
+        <button class="button auth-submit" type="submit">Enviar link</button>
+    </form>
+
+    <a class="auth-link" href="/login">Lembrei a senha, voltar para o login</a>
+
+    <script src="<?php echo BASE_URL; ?>/assets/js/ValidateInputs.js"></script>
+
+<?php endif; ?>
+
+<?php
+    unset($_SESSION['input-email']);
+    require("views/login/bottom.php");
+?>

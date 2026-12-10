@@ -3,9 +3,13 @@
 ?>
 
 <section class="container">
-    <article class="title-container">
+    <article class="title-container client-title order-title">
         <div class="flex justify center title">
-            <h1>Cadastrar ordem de serviço</h1>
+            <div>
+                <h1>Nova ordem de serviço</h1>
+                <p class="subtitle-muted">Campos com * são obrigatórios.</p>
+            </div>
+            <a class="label-link" href="/servicos">&larr; Voltar para serviços</a>
         </div>
     </article>
 

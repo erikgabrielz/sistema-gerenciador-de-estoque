@@ -3,10 +3,13 @@
 ?>
 
 <section class="container">
-    <article class="title-container">
+    <article class="title-container client-title order-title">
         <div class="flex justify center title">
-            <h1>Editar O.S #<?php echo $order[0]['id']; ?></h1>
-            <span class="badge badge-<?php echo $order[0]['status']; ?>"><?php echo ORDER_STATUS[$order[0]['status']]; ?></span>
+            <div>
+                <h1>Editar O.S #<?php echo $order[0]['id']; ?> <span class="badge badge-<?php echo $order[0]['status']; ?>"><?php echo ORDER_STATUS[$order[0]['status']]; ?></span></h1>
+                <p class="subtitle-muted"><?php echo htmlspecialchars($order[0]['name']." · ".$order[0]['model']); ?></p>
+            </div>
+            <a class="label-link" href="/servicos">&larr; Voltar para serviços</a>
         </div>
     </article>
 

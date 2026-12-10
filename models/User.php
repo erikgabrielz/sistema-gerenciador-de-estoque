@@ -47,6 +47,16 @@
             return $response;
         }
     
+        // "Esqueceu a senha?": o usuário e o e-mail precisam ser da mesma conta ativa
+        public function getByUserAndEmail($user, $email){
+            $sql = $this->connect->prepare("SELECT * FROM users WHERE user = :user AND LOWER(email) = LOWER(:email) AND status = 1");
+            $sql->bindValue(":user", $user);
+            $sql->bindValue(":email", $email);
+            $sql->execute();
+
+            return $sql->fetch();
+        }
+
         public function getById($id){
             $sql = $this->connect->prepare("SELECT * FROM users WHERE id = :id");
             $sql->bindValue(":id", $id);

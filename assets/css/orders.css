@@ -630,3 +630,17 @@
     background-color: #166534;
     color: #fff;
 }
+
+/* Formulário da O.S em cards */
+.order-page .settings-card .label-row{
+    margin-top: 15px;
+}
+
+.order-page .settings-card h2 + .label-row{
+    margin-top: 10px;
+}
+
+.order-title h1 .badge{
+    font-size: 9pt;
+    vertical-align: middle;
+}

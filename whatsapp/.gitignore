@@ -1,0 +1,4 @@
+node_modules/
+sessao/
+token.txt
+mock-enviadas.log

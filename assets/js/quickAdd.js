@@ -129,6 +129,39 @@ function openQuickModel() {
     });
 }
 
+// Cadastro rápido de qualquer tabela auxiliar (marca, categoria, tipo...) no estoque
+function openQuickValue(table, label, selectId) {
+    const modal = openModal({
+        title: `Cadastrar ${label.toLowerCase()}`,
+        html: `
+            <form class="quick-form" novalidate>
+                <label class="label" for="quick-value">${modalUtils.escape(label)} *</label>
+                <input class="input" type="text" name="value" id="quick-value" required autocomplete="off" />
+                <input type="hidden" name="table" value="${modalUtils.escape(table)}" />
+                <div class="validate-message quick-message"></div>
+
+                <div class="modal-actions">
+                    <button type="button" class="button button-secondary" data-cancel>Cancelar</button>
+                    <button type="submit" class="button button-primary">Salvar</button>
+                </div>
+            </form>`
+    });
+
+    const form = modal.body.querySelector("form");
+    form.querySelector("[data-cancel]").addEventListener("click", modal.close);
+    form.querySelector("#quick-value").focus();
+
+    submitQuickForm(form, `${BASE_URL}/database/salvarAjax`, (data) => {
+        selectNewOption(selectId, data.id, data.value);
+        modal.close();
+        showToast(`${label} "${data.value}" cadastrado e selecionado.`);
+    });
+}
+
+document.querySelectorAll("[data-quick-table]").forEach(button => {
+    button.addEventListener("click", () => openQuickValue(button.dataset.quickTable, button.dataset.quickLabel, button.dataset.quickTable));
+});
+
 // Aviso rápido no canto da tela (mesmo visual das mensagens do sistema)
 function showToast(text, type = "success") {
     document.querySelectorAll(".alert-msg.js-toast").forEach(element => element.remove());

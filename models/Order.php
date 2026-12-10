@@ -470,4 +470,27 @@
 
             return array_column($rows, "total", "id");
         }
+
+        // Serviços finalizados no período, com custo e lucro (lista do Financeiro)
+        public function getFinishedInPeriod($start, $end, $limit = 50){
+            $sql = $this->connect->prepare("
+                SELECT ".$this->table.".id, ".$this->table.".status, ".$this->table.".price, ".$this->table.".service, ".$this->table.".finished_at,
+                       clients.name, products.product AS model,
+                       (SELECT COALESCE(SUM(cost * quantity), 0) FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_cost
+                FROM ".$this->table."
+                INNER JOIN clients ON ".$this->table.".client = clients.id
+                INNER JOIN products ON ".$this->table.".product = products.id
+                WHERE ".$this->table.".user_created = :user_created
+                AND ".$this->table.".status IN ('concluida', 'entregue')
+                AND ".$this->table.".finished_at BETWEEN :start AND :end
+                ORDER BY ".$this->table.".finished_at DESC
+                LIMIT ".(int) $limit
+            );
+            $sql->bindValue(":user_created", $_SESSION['id']);
+            $sql->bindValue(":start", $start);
+            $sql->bindValue(":end", $end);
+            $sql->execute();
+
+            return $sql->fetchAll();
+        }
     }

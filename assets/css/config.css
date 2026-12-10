@@ -846,3 +846,199 @@
     opacity: .55;
     cursor: not-allowed;
 }
+
+/* ---------- E-mail (SMTP) ---------- */
+#smtp-presets{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 8px;
+}
+
+#smtp-presets + .form-hint{
+    margin-bottom: 10px;
+}
+
+/* ---------- WhatsApp ---------- */
+.tag-warn{ background-color: #854d0e; color: #fef3c7; }
+.tag-danger{ background-color: #7f1d1d; color: #fee2e2; }
+
+.wa-connect{
+    display: flex;
+    gap: 22px;
+    align-items: center;
+    margin-top: 14px;
+}
+
+.wa-qr{
+    flex: 0 0 220px;
+    width: 220px;
+    height: 220px;
+    border-radius: 16px;
+    background-color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+
+    img{
+        width: 100%;
+        height: 100%;
+        image-rendering: pixelated;
+    }
+}
+
+.wa-qr-empty{
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-input);
+    color: var(--font-color-1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 10pt;
+}
+
+.wa-qr-ok{
+    background-color: #14532d;
+    color: #4ade80;
+}
+
+.wa-info{
+    flex: 1;
+    font-size: 10pt;
+    line-height: 1.6;
+
+    h3{
+        font-size: 12pt;
+        margin-bottom: 6px;
+    }
+
+    ol{
+        margin-left: 18px;
+    }
+
+    p{
+        margin-bottom: 6px;
+    }
+
+    .button{
+        width: auto;
+        padding: 0 20px;
+        margin-top: 6px;
+    }
+}
+
+.wa-status-list{
+    margin-top: 6px;
+    padding-left: 14px;
+    border-left: 2px solid var(--bg-input);
+}
+
+.wa-test{
+    margin-top: 8px;
+
+    .input{
+        max-width: 260px;
+        margin: 0;
+    }
+
+    .button{
+        width: auto;
+        padding: 0 20px;
+    }
+}
+
+.wa-log{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.wa-log-item{
+    display: flex;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 14px;
+    background-color: var(--bg-color);
+
+    strong{
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 10pt;
+    }
+
+    small{
+        color: var(--font-color-1);
+        font-size: 8.5pt;
+    }
+
+    p{
+        margin-top: 4px;
+        font-size: 9pt;
+        color: var(--font-color-1);
+    }
+}
+
+.wa-dot{
+    flex: 0 0 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-top: 4px;
+
+    &.ok{ background-color: #22c55e; }
+    &.fail{ background-color: #ef4444; }
+}
+
+@media (max-width: 700px){
+    .wa-connect{
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .wa-qr{
+        margin: 0 auto;
+    }
+}
+
+.wa-test .input{
+    width: 260px;
+    flex: 0 1 260px;
+}
+
+.wa-server{
+    summary{
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        cursor: pointer;
+        list-style: none;
+
+        &::-webkit-details-marker{ display: none; }
+
+        > span:first-child{
+            display: flex;
+            flex-direction: column;
+        }
+    }
+
+    &[open] summary{
+        margin-bottom: 10px;
+    }
+}
+
+.wa-steps{
+    margin: 4px 0 6px 18px;
+    font-size: 9.5pt;
+    line-height: 1.7;
+}
+
+.settings-card-header > .tag,
+.wa-server summary > .tag{
+    white-space: nowrap;
+    flex-shrink: 0;
+}

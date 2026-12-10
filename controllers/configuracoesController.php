@@ -370,6 +370,219 @@
             exit();
         }
 
+        // ---------- WhatsApp ----------
+
+        public function whatsapp(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $setting = new Setting();
+            $whatsapp = new WhatsApp();
+
+            $data['store'] = $setting->getAll($_SESSION['id']);
+            $data['log'] = $whatsapp->latest($_SESSION['id']);
+            $data['isAdmin'] = isset($_SESSION['level']) && $_SESSION['level'] == 1;
+            $data['server'] = ["url" => Setting::get("wa_server_url", 0), "hasToken" => Setting::get("wa_server_token", 0) !== ""];
+            $data['title'] = "WhatsApp - ".APP_NAME;
+            $this->loadView("config/config_whatsapp", $data);
+        }
+
+        // Situação da conexão para a tela (QR code, conectado...)
+        public function whatsappStatus(){
+            header("Content-Type: application/json; charset=utf-8");
+
+            if(!$this->validLogin()){
+                echo json_encode(["ok" => false, "offline" => true]);
+                exit();
+            }
+
+            echo json_encode(WhatsApp::status($_SESSION['id']));
+        }
+
+        public function salvarWhatsapp(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $values = ["wa_enabled" => isset($_POST['wa_enabled']) ? "1" : "0"];
+
+            foreach(array_keys(ORDER_STATUS) as $status){
+                $values[WhatsApp::autoKey($status)] = isset($_POST[WhatsApp::autoKey($status)]) ? "1" : "0";
+            }
+
+            $setting = new Setting();
+            $setting->save($_SESSION['id'], $values);
+
+            $this->flash("success", $values['wa_enabled'] === "1" ? "Envio automático ligado!" : "Configurações salvas. O envio automático está desligado.", "/configuracoes/whatsapp");
+        }
+
+        // Endereço e token do serviço (vale para todas as lojas, só o administrador altera)
+        public function servidorWhatsapp(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            if(!isset($_SESSION['level']) || $_SESSION['level'] != 1){
+                $this->flash("error", "Só o administrador pode alterar o servidor do WhatsApp.", "/configuracoes/whatsapp");
+            }
+
+            $url = isset($_POST['wa_server_url']) ? rtrim(trim($_POST['wa_server_url']), "/") : "";
+
+            if($url !== "" && !preg_match('#^https?://[a-zA-Z0-9.-]+(:\d{2,5})?$#', $url)){
+                $this->flash("error", "Endereço inválido. Ex.: https://seu-nome.ngrok-free.dev", "/configuracoes/whatsapp");
+            }
+
+            $values = ["wa_server_url" => $url];
+
+            // Token vazio = mantém o atual
+            if(isset($_POST['wa_server_token']) && trim($_POST['wa_server_token']) !== ""){
+                $values['wa_server_token'] = trim($_POST['wa_server_token']);
+            }
+
+            $setting = new Setting();
+            $setting->save(0, $values);
+
+            $ping = WhatsApp::ping();
+
+            if(!empty($ping['ok'])){
+                $this->flash("success", "Servidor do WhatsApp salvo e respondendo!", "/configuracoes/whatsapp");
+            }
+
+            $this->flash("error", "Servidor salvo, mas o teste falhou: ".htmlspecialchars(isset($ping['error']) ? $ping['error'] : "sem resposta"), "/configuracoes/whatsapp");
+        }
+
+        public function testarWhatsapp(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $phone = isset($_POST['phone']) ? preg_replace('/\D/', '', $_POST['phone']) : "";
+
+            if(strlen($phone) < 10 || strlen($phone) > 13){
+                $this->flash("error", "Informe um telefone com DDD.", "/configuracoes/whatsapp");
+            }
+
+            $whatsapp = new WhatsApp();
+            $result = $whatsapp->send($_SESSION['id'], $phone, "Teste do ".Setting::get("store_name").": as mensagens automáticas do sistema estão funcionando! ✅");
+
+            if($result['ok']){
+                $this->flash("success", "Mensagem de teste enviada!", "/configuracoes/whatsapp");
+            }
+
+            $this->flash("error", "Não foi possível enviar: ".htmlspecialchars($result['error']), "/configuracoes/whatsapp");
+        }
+
+        public function desconectarWhatsapp(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $result = WhatsApp::logout($_SESSION['id']);
+
+            if(!empty($result['ok'])){
+                $this->flash("success", "WhatsApp desconectado. Um novo QR code vai aparecer para conectar de novo.", "/configuracoes/whatsapp");
+            }
+
+            $this->flash("error", "Não foi possível desconectar: ".htmlspecialchars(isset($result['error']) ? $result['error'] : "erro desconhecido"), "/configuracoes/whatsapp");
+        }
+
+        // ---------- E-mail (SMTP) ----------
+
+        public function email(){ $this->section("email", "config/config_email", "E-mail"); }
+
+        public function salvarEmail(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $setting = new Setting();
+            $current = $setting->getAll($_SESSION['id']);
+
+            $host = isset($_POST['smtp_host']) ? trim($_POST['smtp_host']) : "";
+            $user = isset($_POST['smtp_user']) ? trim($_POST['smtp_user']) : "";
+            $from = isset($_POST['smtp_from']) ? trim($_POST['smtp_from']) : "";
+            $secure = isset($_POST['smtp_secure']) && in_array($_POST['smtp_secure'], ["tls", "ssl", "none"]) ? $_POST['smtp_secure'] : "tls";
+            $port = isset($_POST['smtp_port']) ? (int) $_POST['smtp_port'] : 587;
+
+            // Senha vazia = mantém a que já estava salva
+            $pass = isset($_POST['smtp_pass']) && $_POST['smtp_pass'] !== "" ? $_POST['smtp_pass'] : $current['smtp_pass'];
+
+            if($host !== "" && !preg_match('/^[a-zA-Z0-9.-]+$/', $host)){
+                $this->flash("error", "Servidor SMTP inválido. Ex.: smtp.gmail.com", "/configuracoes/email");
+            }
+
+            if($from !== "" && !filter_var($from, FILTER_VALIDATE_EMAIL)){
+                $this->flash("error", "E-mail do remetente inválido.", "/configuracoes/email");
+            }
+
+            if($host !== "" && ($user === "" || $pass === "")){
+                $this->flash("error", "Informe o usuário e a senha do e-mail.", "/configuracoes/email");
+            }
+
+            $setting->save($_SESSION['id'], [
+                "smtp_host" => $host,
+                "smtp_port" => (string) max(1, min(65535, $port)),
+                "smtp_secure" => $secure,
+                "smtp_user" => mb_substr($user, 0, 100),
+                "smtp_pass" => $pass,
+                "smtp_from" => $from,
+                "smtp_from_name" => isset($_POST['smtp_from_name']) ? mb_substr(trim($_POST['smtp_from_name']), 0, 60) : ""
+            ]);
+
+            if(isset($_POST['test'])){
+                $this->testarEmail();
+            }
+
+            $this->flash("success", "Configuração de e-mail salva!", "/configuracoes/email");
+        }
+
+        // Envia um e-mail de teste para o e-mail da conta
+        public function testarEmail(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $setting = new Setting();
+            $smtp = $setting->smtpConfig($_SESSION['id']);
+
+            if($smtp === false){
+                $this->flash("error", "Preencha e salve os dados do SMTP antes de testar.", "/configuracoes/email");
+            }
+
+            $mailer = new Mailer($smtp);
+            $html = "<p>Tudo certo! O envio de e-mail do <strong>".htmlspecialchars(APP_NAME)."</strong> está funcionando.</p><p>O \"Esqueceu a senha?\" da tela de login já pode ser usado.</p>";
+
+            if($mailer->send($_SESSION['email'], "Teste de e-mail - ".APP_NAME, $html)){
+                $this->flash("success", "E-mail de teste enviado para ".htmlspecialchars($_SESSION['email'])."! Confira a caixa de entrada (e o spam).", "/configuracoes/email");
+            }
+
+            $this->flash("error", "Não foi possível enviar: ".htmlspecialchars($mailer->error), "/configuracoes/email");
+        }
+
+        public function removerEmail(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $setting = new Setting();
+            $values = [];
+            foreach(["smtp_host", "smtp_port", "smtp_secure", "smtp_user", "smtp_pass", "smtp_from", "smtp_from_name"] as $field){
+                $values[$field] = Setting::DEFAULTS[$field];
+            }
+            $setting->save($_SESSION['id'], $values);
+
+            $this->flash("success", "Configuração de e-mail removida.", "/configuracoes/email");
+        }
+
         private function flash($status, $text, $location){
             $_SESSION['message'] = ["status" => $status, "text" => $text];
             header("Location: ".$location);

@@ -60,6 +60,15 @@
             return $sql->fetchAll();
         }
 
+        // Encerra todas as sessões do usuário (ex.: depois de redefinir a senha)
+        public function deleteByUser($user_id){
+            $sql = $this->connect->prepare("DELETE FROM ".$this->table." WHERE user_id = :user_id");
+            $sql->bindValue(":user_id", $user_id);
+            $sql->execute();
+
+            return $sql->rowCount();
+        }
+
         // Encerra todas as sessões do usuário, menos a atual
         public function deleteOthers($user_id, $token){
             $sql = $this->connect->prepare("DELETE FROM ".$this->table." WHERE user_id = :user_id AND token <> :token");
