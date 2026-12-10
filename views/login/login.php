@@ -32,16 +32,16 @@
 
         <section class="auth-card">
             <h2>Entrar</h2>
-            <p class="auth-hint">Use seu usuário e senha de acesso.</p>
+            <p class="auth-hint">Use seu usuário (ou e-mail) e senha de acesso.</p>
 
             <form id="form-login" action="<?php echo BASE_URL."/login/auth"; ?>" method="POST" valid="true" autocomplete="on">
-                <label class="auth-label" for="user">Usuário</label>
-                <input class="input" type="text" name="user" id="user" placeholder="Seu usuário (4 letras)" value="<?php echo isset($_SESSION['input-name']) ? htmlspecialchars($_SESSION['input-name']) : ""; ?>" maxlength="4" autocomplete="username" autofocus required-input />
+                <label class="auth-label" for="user">Usuário ou e-mail</label>
+                <input class="input" type="text" name="user" id="user" placeholder="Seu usuário ou e-mail" value="<?php echo isset($_SESSION['input-name']) ? htmlspecialchars($_SESSION['input-name']) : ""; ?>" maxlength="150" autocomplete="username" autofocus required-input />
                 <div class="validate-message" id="user-message"><?php echo isset($_SESSION['user-message']) ? $_SESSION['user-message'] : ""; ?></div>
 
                 <label class="auth-label" for="password">Senha</label>
                 <div class="password-field">
-                    <input class="input" type="password" name="password" id="password" placeholder="Sua senha" maxlength="8" autocomplete="current-password" required-input />
+                    <input class="input" type="password" name="password" id="password" placeholder="Sua senha" maxlength="72" autocomplete="current-password" required-input />
                     <button type="button" class="password-toggle" aria-label="Mostrar senha" title="Mostrar senha">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
                     </button>

@@ -21,19 +21,23 @@ function validateField(input) {
         updateFieldUI(email, isValid, "E-mail inválido");
     }
 
+    // No login a senha só precisa estar preenchida; nas telas de senha nova vale a regra completa
+    const isLoginPage = window.location.pathname.indexOf("/login") === 0;
+    const strongPassword = (value) => value.length >= 8 && /[A-Za-zÀ-ÿ]/.test(value) && /\d/.test(value);
+
     if (input === password) {
-        isValid = password.value.length === 8;
-        updateFieldUI(password, isValid, "A senha deve conter 8 caracteres");
+        isValid = isLoginPage ? password.value.length > 0 : strongPassword(password.value);
+        updateFieldUI(password, isValid, isLoginPage ? "Digite a senha" : "Mínimo 8 caracteres, com letras e números");
     }
 
     if (input === confirmPassword) {
-        isValid = confirmPassword.value === password.value && confirmPassword.value.length === 8;
+        isValid = confirmPassword.value === password.value && confirmPassword.value.length > 0;
         updateFieldUI(confirmPassword, isValid, "As senhas não conferem");
     }
 
     if (input === user) {
-        isValid = user.value.length != 0 && user.value.length == 4;
-        updateFieldUI(user, isValid, "Nome de usuário precisa ter 4 letras");
+        isValid = user.value.trim().length >= 3;
+        updateFieldUI(user, isValid, isLoginPage ? "Digite o usuário ou e-mail" : "Digite o seu usuário");
     }
 
     if (input === cpf) {

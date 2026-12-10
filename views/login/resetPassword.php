@@ -24,7 +24,7 @@
 
     <form id="form-reset" action="<?php echo BASE_URL; ?>/redefinir/enviar" method="POST" valid="true">
         <label class="auth-label" for="user">Usuário</label>
-        <input class="input" type="text" name="user" id="user" placeholder="Seu usuário (4 letras)" value="<?php echo isset($_SESSION['input-name']) ? $e($_SESSION['input-name']) : ""; ?>" maxlength="4" autocomplete="username" autofocus required-input />
+        <input class="input" type="text" name="user" id="user" placeholder="Seu usuário" value="<?php echo isset($_SESSION['input-name']) ? $e($_SESSION['input-name']) : ""; ?>" maxlength="30" autocomplete="username" autofocus required-input />
         <div class="validate-message" id="user-message"></div>
 
         <label class="auth-label" for="email">E-mail</label>

@@ -56,4 +56,46 @@
 
             return $result;
         }
+
+        // ---------- Dados de uma loja (exportação / LGPD) ----------
+
+        private function rows($sql, $params){
+            $query = $this->connect->prepare($sql);
+            foreach($params as $key => $value){
+                $query->bindValue($key, $value);
+            }
+            $query->execute();
+            return $query->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+        // Todos os dados da loja, sem dados de outras lojas nem senhas
+        public function exportStore($user_id){
+            $user = [":user" => (int) $user_id];
+            $orders = "SELECT id FROM orders WHERE user_created = :user";
+
+            $data = [
+                "sistema" => APP_NAME,
+                "gerado_em" => date("c"),
+                "conta" => $this->rows("SELECT id, name, email, user, created FROM users WHERE id = :user", $user),
+                "configuracoes" => array_values(array_filter($this->rows("SELECT name, value FROM settings WHERE user_id = :user", $user), function($row){
+                    return !in_array($row['name'], ["smtp_pass"]);
+                })),
+                "clientes" => $this->rows("SELECT * FROM clients WHERE user_created = :user ORDER BY id", $user),
+                "ordens_de_servico" => $this->rows("SELECT * FROM orders WHERE user_created = :user ORDER BY id", $user),
+                "pecas_das_os" => $this->rows("SELECT * FROM order_parts WHERE order_id IN (".$orders.") ORDER BY id", $user),
+                "historico_das_os" => $this->rows("SELECT * FROM order_history WHERE order_id IN (".$orders.") ORDER BY id", $user),
+                "fotos_das_os" => $this->rows("SELECT id, order_id, file, created_at FROM order_photos WHERE order_id IN (".$orders.") ORDER BY id", $user),
+                "assinaturas" => $this->rows("SELECT order_id, name, document, ip, agent, hash, created FROM order_signatures WHERE order_id IN (".$orders.") ORDER BY id", $user),
+                "estoque" => $this->rows("SELECT * FROM stock WHERE user_created = :user ORDER BY id", $user),
+                "vendas" => $this->rows("SELECT * FROM sales WHERE user_sale = :user ORDER BY id", $user),
+                "mensagens_whatsapp" => $this->rows("SELECT * FROM whatsapp_log WHERE user_id = :user ORDER BY id", $user)
+            ];
+
+            // Nomes dos cadastros usados (catálogo padrão + itens da loja), para o arquivo ser legível sozinho
+            foreach(Catalog::TABLES as $table => $column){
+                $data["cadastros_".$table] = $this->rows("SELECT id, `".$column."` AS nome, owner IS NULL AS catalogo_padrao FROM `".$table."` WHERE owner IS NULL OR owner = :user ORDER BY id", $user);
+            }
+
+            return $data;
+        }
     }

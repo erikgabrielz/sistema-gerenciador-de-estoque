@@ -184,13 +184,13 @@
             $user = new User();
             $data = $user->getById($_SESSION['id']);
 
-            if(empty($data) || !password_verify($current, $data['password'])){
+            if(empty($data) || !(password_verify($current, $data['password']) || password_verify(addslashes($current), $data['password']))){
                 $this->flash("error", "A senha atual está incorreta.", "/configuracoes");
             }
 
-            // Mesmo padrão do login: senha com 8 caracteres
-            if(strlen($password) !== 8){
-                $this->flash("error", "A nova senha deve ter 8 caracteres.", "/configuracoes");
+            $problem = User::passwordProblem($password);
+            if($problem !== null){
+                $this->flash("error", $problem, "/configuracoes");
             }
 
             if($password !== $confirm){
@@ -447,6 +447,23 @@
             header("Content-Disposition: attachment; filename=\"backup-".date("Y-m-d-His").".sql\"");
             header("Content-Length: ".strlen($sql));
             echo $sql;
+            exit();
+        }
+
+        // Exporta todos os dados da loja logada (JSON): cópia de segurança da loja e pedido de dados (LGPD)
+        public function exportarDados(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $backup = new Backup();
+            $json = json_encode($backup->exportStore($_SESSION['id']), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            header("Content-Type: application/json; charset=utf-8");
+            header("Content-Disposition: attachment; filename=\"dados-da-loja-".date("Y-m-d-His").".json\"");
+            header("Content-Length: ".strlen($json));
+            echo $json;
             exit();
         }
 

@@ -1121,3 +1121,127 @@
 .message-preview p{
     white-space: pre-line;
 }
+
+/* Catálogo padrão x itens da loja */
+.db-lock{
+    font-size: 9pt;
+    margin-right: 6px;
+    opacity: .8;
+}
+
+.db-lock-inline{
+    font-size: 8.5pt;
+}
+
+.db-row.db-hidden{
+    opacity: .55;
+}
+
+.db-filter{
+    justify-content: flex-start;
+    padding: 0;
+    margin: 4px 0 10px;
+}
+
+.db-links{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+/* Administração do catálogo padrão */
+.catalog-page .catalog-tabs{
+    max-width: 960px;
+}
+
+.catalog-card{
+    width: var(--max-width);
+    max-width: 960px;
+    margin: 0 auto 14px;
+}
+
+.catalog-search{
+    margin: 10px 0;
+}
+
+.catalog-list{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.catalog-row{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: var(--bg-color);
+
+    &[hidden]{ display: none; }
+
+    > div:first-child{
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+
+    strong{
+        font-size: 10pt;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    small{
+        color: var(--font-color-1);
+        font-size: 8.5pt;
+    }
+
+    &.inactive{
+        opacity: .55;
+    }
+}
+
+.catalog-actions{
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+
+    .button{
+        width: auto;
+        padding: 0 14px;
+        height: 36px;
+        margin: 0;
+        font-size: 9pt;
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .catalog-name{
+        width: 180px;
+        height: 36px;
+        margin: 0;
+    }
+}
+
+@media (max-width: 700px){
+    .catalog-row{
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .catalog-actions{
+        flex-wrap: wrap;
+    }
+}
+
+.db-links a{
+    white-space: nowrap;
+}

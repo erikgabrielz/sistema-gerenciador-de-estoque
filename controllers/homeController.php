@@ -7,6 +7,12 @@
                 exit();
             }
 
+            // Estoque é dado da loja: sem login, vai para a tela de entrar
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
             $data['title'] = "Home - ".APP_NAME;         
             $this->loadView("home/home", $data);
         }
@@ -17,14 +23,13 @@
                 "data" => "Nenhum produto encontrado!"
             ];
 
-            $user_id = "";
-
-            if(isset($_SESSION['id']) && !empty($_SESSION['id'])){
-                $user_id = $_SESSION['id'];
+            if(!$this->validLogin()){
+                echo json_encode($return);
+                exit();
             }
 
             $stock = new Stock();
-            $stock = $stock->getStock("", $user_id);
+            $stock = $stock->getStock("", $_SESSION['id']);
 
             if(!empty($stock)){
                 $return = $stock;
@@ -41,22 +46,7 @@
             }
 
             $data['title'] = "Adicionar produto - ".APP_NAME;
-            $data['items'] = [];
-
-            for($i = 0; $i < count(TABLES); $i ++){
-                // Instancia a classe dinamicamente
-                $className = TABLES[$i];
-                $instances[$i] = new $className();
-
-                // Constrói o nome do método dinamicamente
-                $functionName = "get" . TABLES[$i];
-
-                // Chama o método na instância
-                $result = $instances[$i]->$functionName();
-
-                // Opcional: Armazene o resultado se necessário
-                $data["items"][TABLES[$i]] = $result;
-            }
+            $data['items'] = $this->formItems();
 
             $this->loadView("home/addProduct", $data);
         }
@@ -92,6 +82,11 @@
                 }
             }
 
+            if(!$this->catalogAllowed($data)){
+                header("Location: /home/add");
+                exit();
+            }
+
             $stock = new Stock();
             $return = $stock->add($data);
 
@@ -120,25 +115,16 @@
 
             $data['title'] = "Editar item - ".APP_NAME;
 
-            if(empty($id)){
-                header("Location: index.php");
-            }
-
-            for($i = 0; $i < count(TABLES); $i ++){
-                // Instancia a classe dinamicamente
-                $className = TABLES[$i];
-                $instances[$i] = new $className();
-                // Constrói o nome do método dinamicamente
-                $functionName = "get" . TABLES[$i];
-                // Chama o método na instância
-                $result = $instances[$i]->$functionName();
-                // Opcional: Armazene o resultado se necessário
-                $data["items"][TABLES[$i]] = $result;
-            }
-
             $stock = new Stock();
-            $data["item"] = $stock->getStock($id);
+            $data["item"] = $stock->getStock($id, $_SESSION['id']);
             $data["raw"] = $stock->getRawById($id);
+
+            if(empty($data["item"]) || empty($data["raw"])){
+                header("Location: /");
+                exit();
+            }
+
+            $data['items'] = $this->formItems($data["raw"]);
 
             $this->loadView("home/editProduct", $data);
         }
@@ -175,8 +161,13 @@
                 }
             }
 
+            if(!$this->catalogAllowed($data)){
+                header("Location: /");
+                exit();
+            }
+
             $stock = new Stock();
-            $return = $stock->save($data);            
+            $return = $stock->save($data);
 
             if($return){
                 $_SESSION['message'] = [
@@ -244,5 +235,43 @@
 
             header("Location: /");
         }
+
+        // Listas do formulário: catálogo + itens da loja. Na edição, inclui o valor atual
+        // mesmo se a loja ocultou ou o administrador desativou (para não perder a seleção).
+        private function formItems($raw = null){
+            $items = [];
+
+            for($i = 0; $i < count(TABLES); $i++){
+                $table = TABLES[$i];
+                $model = new $table();
+                $function = "get".$table;
+                $rows = $model->$function();
+                $rows = $rows ? $rows : [];
+
+                $column = strtolower($table);
+                if($raw && !empty($raw[$column]) && !in_array((int) $raw[$column], array_map("intval", array_column($rows, "id")))){
+                    $current = $model->find($raw[$column]);
+                    if($current) $rows[] = $current;
+                }
+
+                $items[$table] = $rows;
+            }
+
+            return $items;
+        }
+
+        // Só aceita itens do catálogo padrão ou da própria loja
+        private function catalogAllowed($data){
+            for($i = 0; $i < count(TABLES); $i++){
+                $column = strtolower(TABLES[$i]);
+                $table = TABLES[$i];
+
+                if(isset($data[$column]) && !(new $table())->canUse($data[$column])){
+                    $_SESSION['message'] = ["status" => "error", "text" => "Um dos valores escolhidos não está disponível para a sua loja."];
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
-?>

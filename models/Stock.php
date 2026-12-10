@@ -24,9 +24,11 @@
                 $where[] = $this->table.".id = ".(int) $id;
             }
 
-            if(!empty($user_id)){
-                $where[] = $this->table.".user_created = ".(int) $user_id;
+            // Sempre da loja logada (ou da informada)
+            if(empty($user_id)){
+                $user_id = isset($_SESSION['id']) ? $_SESSION['id'] : 0;
             }
+            $where[] = $this->table.".user_created = ".(int) $user_id;
 
             if(count($where) > 0){
                 $sql = $sql." WHERE ".implode(" AND ", $where);
@@ -87,7 +89,7 @@
             $id = $data['id'];
             array_shift($data);
 
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET brand=:brand, category=:category, product=:product, supplier=:supplier, type=:type, extra=:extra, price=:price, quantity=:quantity WHERE id = :id");
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET brand=:brand, category=:category, product=:product, supplier=:supplier, type=:type, extra=:extra, price=:price, quantity=:quantity WHERE id = :id AND user_created = ".(int) $_SESSION['id']);
 
             foreach($data as $key => $value){
                 $key = ":".strtolower($key);
@@ -110,7 +112,7 @@
         public function delete($id){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT id FROM ".$this->table." WHERE id = :id");
+            $sql = $this->connect->prepare("SELECT id FROM ".$this->table." WHERE id = :id AND user_created = ".(int) $_SESSION['id']);
             $sql->bindParam(":id", $id);
             $sql->execute();
 
@@ -130,7 +132,7 @@
             $response = false;
 
             // Só dá baixa se ainda houver quantidade disponível
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `quantity` = `quantity` - 1 WHERE `id` = :id AND `quantity` > 0");
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `quantity` = `quantity` - 1 WHERE `id` = :id AND `quantity` > 0 AND user_created = ".(int) $_SESSION['id']);
             $sql->bindParam(":id", $id);
             $sql->execute();
 
@@ -173,8 +175,9 @@
 
         // Linha do estoque com os ids (marca, categoria...) em vez dos nomes: usado na edição
         public function getRawById($id){
-            $sql = $this->connect->prepare("SELECT * FROM ".$this->table." WHERE id = :id");
+            $sql = $this->connect->prepare("SELECT * FROM ".$this->table." WHERE id = :id AND user_created = :user");
             $sql->bindValue(":id", (int) $id);
+            $sql->bindValue(":user", isset($_SESSION['id']) ? (int) $_SESSION['id'] : 0);
             $sql->execute();
 
             return $sql->fetch();

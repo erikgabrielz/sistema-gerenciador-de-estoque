@@ -117,9 +117,9 @@
 
             $back = "/redefinir/nova/".$token;
 
-            // Mesmo padrão do login: senha com 8 caracteres
-            if(strlen($password) !== 8){
-                $this->flash("error", "A nova senha deve ter 8 caracteres.", $back);
+            $problem = User::passwordProblem($password);
+            if($problem !== null){
+                $this->flash("error", $problem, $back);
             }
 
             if($password !== $confirm){

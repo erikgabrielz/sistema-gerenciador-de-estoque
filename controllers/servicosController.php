@@ -152,7 +152,14 @@
             $data['clients'] = $client->getClient("", $_SESSION['id']);
 
             $product = new Product();
-            $data['models'] = $product->getProduct();
+            $data['models'] = $product->getProduct() ?: [];
+
+            // Mantém o modelo atual na lista mesmo se foi ocultado/desativado
+            $currentModel = (int) $data['order'][0]['product'];
+            if(!in_array($currentModel, array_map("intval", array_column($data['models'], "id")))){
+                $model = $product->find($currentModel);
+                if($model) $data['models'][] = $model;
+            }
 
             $orderPart = new OrderPart();
             $data['parts'] = $orderPart->getByOrder($id);
@@ -725,6 +732,18 @@
                     $_SESSION['message']['text'] = $message;
                     return false;
                 }
+            }
+
+            // Cliente e modelo precisam ser da loja (ou do catálogo padrão)
+            $client = new Client();
+            if(empty($client->getClient((int) $_POST['client'], $_SESSION['id']))){
+                $_SESSION['message']['text'] = "Cliente inválido.";
+                return false;
+            }
+
+            if(!(new Product())->canUse((int) $_POST['product'])){
+                $_SESSION['message']['text'] = "Modelo do aparelho inválido.";
+                return false;
             }
 
             // "R$ 1.234,56" => 1234.56

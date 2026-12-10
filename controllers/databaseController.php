@@ -13,188 +13,36 @@
 
             $data['title'] = "Cadastros auxiliares - ".APP_NAME;
 
-            $stock = new Stock();
-            $order = new Order();
-            $orderUsage = $order->productUsageCounts();
-
             for($i = 0; $i < count(TABLES); $i ++){
                 $table = TABLES[$i];
-                $column = strtolower($table);
                 $model = new $table();
-                $functionName = "get".$table;
-                $rows = $model->$functionName();
-                $usage = $stock->usageCounts($column);
+                $usage = $model->usageMap($_SESSION['id']);
 
                 $data['tables'][$table] = [
                     "label" => TABLES_PT[$i],
                     "max" => self::MAX_LENGTH[$table],
-                    "items" => array_map(function($row) use ($column, $usage, $orderUsage, $table){
-                        $used = isset($usage[$row['id']]) ? (int) $usage[$row['id']] : 0;
-                        if($table == "Product" && isset($orderUsage[$row['id']])){
-                            $used += (int) $orderUsage[$row['id']];
-                        }
-
-                        return ["id" => (int) $row['id'], "value" => $row[$column], "used" => $used];
-                    }, empty($rows) ? [] : $rows)
+                    "items" => array_map(function($row) use ($usage){
+                        return [
+                            "id" => (int) $row['id'],
+                            "value" => $row['value'],
+                            "used" => isset($usage[$row['id']]) ? $usage[$row['id']] : 0,
+                            "global" => $row['owner'] === null,
+                            "hidden" => (bool) $row['hidden']
+                        ];
+                    }, $model->forStore())
                 ];
             }
 
+            $data['isAdmin'] = Catalog::isAdmin();
             $this->loadView("database/management", $data);
         }
 
-        public function add(){
+        // Telas antigas (formulário por página): tudo agora é feito na tela de cadastros
+        public function add(){ header("Location: /database"); exit(); }
+        public function edit(){ header("Location: /database"); exit(); }
+        public function update(){ header("Location: /database"); exit(); }
+        public function delete(){ header("Location: /database"); exit(); }
 
-            if(!$this->validLogin()){
-                header("Location: /login");
-                exit(); 
-            }
-
-            $_SESSION['message'] = [
-                "status" => "error",
-                "text" => "Operação não realizada. Tente novamente!"
-            ];
-
-            $return = false;
-
-            if(isset($_POST["table"]) && in_array($_POST["table"], TABLES) && isset($_POST["value"]) && !empty(trim($_POST["value"]))){
-                $table = $_POST["table"];
-                $value = trim($_POST["value"]);
-
-                $table = new $table();
-                $return = $table->add($value);
-            }else{
-                $_SESSION['message']['text'] = "Selecione a tabela e preencha o valor.";
-                header("Location: /database");
-                exit();
-            }
-
-            if($return){
-                $_SESSION['message'] = [
-                    "status" => "success",
-                    "text" => "Operação realizada com sucesso!"
-                ];
-            }
-            header("Location: /database");
-        }
-
-        public function edit($table = "", $id = ""){
-
-            if(!$this->validLogin()){
-                header("Location: /login");
-                exit(); 
-            }
-
-            if(!in_array($table, TABLES) || empty($id)){
-                header("Location: /database");
-                exit();
-            }
-
-            $model = new $table();
-            $functionName = "get".$table;
-            $item = $model->$functionName($id);
-
-            if(empty($item)){
-                $_SESSION['message'] = [
-                    "status" => "error",
-                    "text" => "Registro não encontrado."
-                ];
-                header("Location: /database");
-                exit();
-            }
-
-            $index = array_search($table, TABLES);
-
-            $data['title'] = "Editar ".TABLES_PT[$index]." - ".APP_NAME;
-            $data['table'] = $table;
-            $data['tableName'] = TABLES_PT[$index];
-            $data['item'] = $item[0];
-            $data['value'] = $item[0][strtolower($table)];
-            $data['inUse'] = $this->countUsage($table, $id);
-
-            $this->loadView("database/edit", $data);
-        }
-
-        public function update($table = "", $id = ""){
-
-            if(!$this->validLogin()){
-                header("Location: /login");
-                exit(); 
-            }
-
-            $_SESSION['message'] = [
-                "status" => "error",
-                "text" => "Operação não realizada. Tente novamente!"
-            ];
-
-            if(!in_array($table, TABLES) || empty($id) || !isset($_POST['value']) || empty(trim($_POST['value']))){
-                header("Location: /database");
-                exit();
-            }
-
-            $model = new $table();
-
-            if($model->update(trim($_POST['value']), $id)){
-                $_SESSION['message'] = [
-                    "status" => "success",
-                    "text" => "Operação realizada com sucesso!"
-                ];
-            }
-
-            header("Location: /database");
-        }
-
-        public function delete($table = "", $id = ""){
-
-            if(!$this->validLogin()){
-                header("Location: /login");
-                exit(); 
-            }
-
-            $_SESSION['message'] = [
-                "status" => "error",
-                "text" => "Operação não realizada. Tente novamente!"
-            ];
-
-            if(!in_array($table, TABLES) || empty($id)){
-                header("Location: /database");
-                exit();
-            }
-
-            // Se o valor estiver em uso, apagar faria os itens sumirem do estoque (INNER JOIN)
-            $inUse = $this->countUsage($table, $id);
-
-            if($inUse > 0){
-                $_SESSION['message']['text'] = "Não é possível apagar: este valor está em uso em ".$inUse." registro(s) do estoque/ordens de serviço. Edite o valor em vez de apagar.";
-                header("Location: /database");
-                exit();
-            }
-
-            $model = new $table();
-
-            if($model->delete($id)){
-                $_SESSION['message'] = [
-                    "status" => "success",
-                    "text" => "Operação realizada com sucesso!"
-                ];
-            }
-
-            header("Location: /database");
-        }
-
-        private function countUsage($table, $id){
-            $stock = new Stock();
-            $total = $stock->countBy(strtolower($table), $id);
-
-            // Modelos de celular também são usados nas ordens de serviço
-            if($table == "Product"){
-                $order = new Order();
-                $total += $order->countByProduct($id);
-            }
-
-            return $total;
-        }
-
-    
         // Cadastro rápido de modelo de celular pelo modal da O.S (responde JSON)
         public function addModeloAjax(){
             header("Content-Type: application/json; charset=utf-8");
@@ -211,16 +59,17 @@
                 exit();
             }
 
-            // Evita cadastrar o mesmo modelo duas vezes
+            // Já existe no catálogo ou na loja (ignora maiúsculas, acentos e espaços): usa o existente
             $product = new Product();
-            foreach((array) $product->getProduct() as $item){
-                if(is_array($item) && mb_strtolower(trim($item['product'])) === mb_strtolower($value)){
-                    echo json_encode(["ok" => true, "id" => (int) $item['id'], "label" => $item['product'], "existing" => true]);
-                    exit();
-                }
+            $similar = $product->findSimilar($value);
+
+            if($similar){
+                $product->setHidden($similar['id'], false);
+                echo json_encode(["ok" => true, "id" => (int) $similar['id'], "label" => $similar['value'], "existing" => true]);
+                exit();
             }
 
-            $id = $product->add($value);
+            $id = $product->add(mb_substr($value, 0, self::MAX_LENGTH["Product"]));
 
             echo json_encode($id
                 ? ["ok" => true, "id" => (int) $id, "label" => $value]
@@ -259,26 +108,41 @@
             }
 
             $model = new $table();
-            $functionName = "get".$table;
-            $column = strtolower($table);
+            $global = Catalog::isAdmin() && !empty($_POST['global']);
 
-            // Não deixa duplicar (ignora maiúsculas/minúsculas e espaços)
-            foreach((array) $model->$functionName() as $row){
-                if(is_array($row) && (int) $row['id'] !== $id && mb_strtolower(trim($row[$column])) === mb_strtolower($value)){
-                    echo json_encode(["ok" => false, "message" => "\"".$row[$column]."\" já está cadastrado."]);
+            // Renomear: a loja só os itens dela (o catálogo padrão é do administrador)
+            if($id > 0 && !$model->ownsOrAdmin($id)){
+                echo json_encode(["ok" => false, "message" => "Itens do catálogo padrão não podem ser alterados. Use \"Sugerir correção\"."]);
+                exit();
+            }
+
+            // Não deixa duplicar (ignora maiúsculas, acentos e espaços). Ao adicionar, devolve o existente.
+            $similar = $model->findSimilar($value, $id);
+
+            if($similar){
+                if($id > 0){
+                    echo json_encode(["ok" => false, "message" => "\"".$similar['value']."\" já está cadastrado."]);
                     exit();
                 }
+
+                $model->setHidden($similar['id'], false);
+                echo json_encode([
+                    "ok" => true, "existing" => true, "id" => (int) $similar['id'], "value" => $similar['value'],
+                    "global" => $similar['owner'] === null,
+                    "message" => "\"".$similar['value']."\" já existe".($similar['owner'] === null ? " no catálogo padrão" : "")." e foi selecionado."
+                ]);
+                exit();
             }
 
             if($id > 0){
                 $ok = $model->update($value, $id);
             }else{
-                $id = (int) $model->add($value);
+                $id = (int) $model->add($value, $global);
                 $ok = $id > 0;
             }
 
             echo json_encode($ok
-                ? ["ok" => true, "id" => $id, "value" => $value]
+                ? ["ok" => true, "id" => $id, "value" => $value, "global" => $global]
                 : ["ok" => false, "message" => "Não foi possível salvar. Tente novamente."]
             );
         }
@@ -299,16 +163,67 @@
                 exit();
             }
 
-            $inUse = $this->countUsage($table, $id);
+            $model = new $table();
+
+            if($model->isGlobal($id)){
+                echo json_encode(["ok" => false, "message" => "Itens do catálogo padrão não podem ser apagados. Você pode ocultá-los."]);
+                exit();
+            }
+
+            $inUse = $model->usage($id);
             if($inUse > 0){
                 echo json_encode(["ok" => false, "message" => "Está em uso em ".$inUse." registro(s). Renomeie em vez de apagar."]);
                 exit();
             }
 
-            $model = new $table();
             echo json_encode($model->delete($id)
                 ? ["ok" => true]
                 : ["ok" => false, "message" => "Não foi possível apagar."]
             );
+        }
+
+        // Oculta ou mostra um item do catálogo padrão só para esta loja
+        public function ocultarAjax(){
+            header("Content-Type: application/json; charset=utf-8");
+
+            if(!$this->validLogin()){
+                echo json_encode(["ok" => false, "message" => "Sessão expirada. Faça login novamente."]);
+                exit();
+            }
+
+            $table = isset($_POST['table']) ? $_POST['table'] : "";
+            $id = isset($_POST['id']) ? (int) $_POST['id'] : 0;
+
+            if(!in_array($table, TABLES) || $id <= 0){
+                echo json_encode(["ok" => false, "message" => "Registro inválido."]);
+                exit();
+            }
+
+            $model = new $table();
+            $hidden = !empty($_POST['hidden']);
+
+            echo json_encode($model->setHidden($id, $hidden) ? ["ok" => true, "hidden" => $hidden] : ["ok" => false, "message" => "Só itens do catálogo padrão podem ser ocultados."]);
+        }
+
+        // A loja sugere uma correção num item do catálogo padrão (o administrador aprova)
+        public function sugerirAjax(){
+            header("Content-Type: application/json; charset=utf-8");
+
+            if(!$this->validLogin()){
+                echo json_encode(["ok" => false, "message" => "Sessão expirada. Faça login novamente."]);
+                exit();
+            }
+
+            $table = isset($_POST['table']) ? $_POST['table'] : "";
+            $id = isset($_POST['id']) ? (int) $_POST['id'] : 0;
+            $value = isset($_POST['value']) ? trim(preg_replace("/\s+/", " ", $_POST['value'])) : "";
+
+            if(!in_array($table, TABLES) || $id <= 0 || $value === ""){
+                echo json_encode(["ok" => false, "message" => "Escreva a correção."]);
+                exit();
+            }
+
+            $model = new $table();
+            echo json_encode($model->suggest($id, $value) ? ["ok" => true] : ["ok" => false, "message" => "Não foi possível enviar a sugestão."]);
         }
     }

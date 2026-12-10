@@ -9,15 +9,23 @@
     ];
 ?>
 
-<?php if($_SESSION['level'] != 1): ?>
+<article class="settings-card">
+    <h2>Exportar os dados da minha loja</h2>
+    <p class="form-hint">Baixa um arquivo com todos os dados <strong>da sua loja</strong>: clientes, ordens de serviço, peças, histórico, assinaturas, estoque, vendas, mensagens e configurações. Não inclui dados de outras lojas nem senhas. Serve como cópia de segurança e para atender pedidos de dados (LGPD).</p>
+    <div class="backup-box">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15l3 3 3-3"/></svg>
+        <div>
+            <strong>Arquivo .json</strong>
+            <small>Abre em qualquer editor de texto e pode ser importado em outros sistemas.</small>
+        </div>
+        <a class="button button-primary" href="<?php echo BASE_URL; ?>/configuracoes/exportarDados">Exportar dados</a>
+    </div>
+</article>
+
+<?php if($_SESSION['level'] == 1): ?>
     <article class="settings-card">
-        <h2>Backup</h2>
-        <p class="form-hint">Somente o administrador do sistema pode baixar o backup do banco de dados. Peça para ele fazer a cópia.</p>
-    </article>
-<?php else: ?>
-    <article class="settings-card">
-        <h2>Baixar backup do banco de dados</h2>
-        <p class="form-hint">Gera um arquivo <strong>.sql</strong> com todos os dados do sistema (clientes, O.S, estoque, vendas, configurações). Guarde em um lugar seguro, como um pen drive ou o Google Drive.</p>
+        <h2>Backup completo do sistema <span class="tag tag-warn">administrador</span></h2>
+        <p class="form-hint">Gera um arquivo <strong>.sql</strong> com o banco inteiro: <strong>todas as lojas</strong>, usuários e senhas criptografadas. Só você vê esta opção. Guarde em lugar seguro e nunca envie para uma loja.</p>
 
         <div class="backup-box">
             <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>

@@ -100,7 +100,7 @@
         public function delete($id){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT id FROM ".$this->table." WHERE id = :id");
+            $sql = $this->connect->prepare("SELECT id FROM ".$this->table." WHERE id = :id AND user_created = ".(int) $_SESSION['id']);
             $sql->bindParam(":id", $id);
             $sql->execute();
 
@@ -119,7 +119,8 @@
         public function consultCPF($cpf){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT cpf from ".$this->table." WHERE cpf = :cpf");
+            // Só entre os clientes da loja (outra loja pode ter o mesmo cliente)
+            $sql = $this->connect->prepare("SELECT cpf from ".$this->table." WHERE cpf = :cpf AND user_created = ".(int) $_SESSION['id']);
             $sql->bindParam(":cpf", $cpf);
 
             $sql->execute();

@@ -34,7 +34,7 @@
 
 <article class="settings-card">
     <h2>Alterar senha</h2>
-    <p class="form-hint">A senha precisa ter 8 caracteres. Ao trocar, os outros aparelhos conectados são desconectados.</p>
+    <p class="form-hint">A senha precisa ter pelo menos 8 caracteres, com letras e números. Ao trocar, os outros aparelhos conectados são desconectados.</p>
 
     <form method="POST" id="form-password" action="<?php echo BASE_URL; ?>/configuracoes/alterarSenha" valid="true">
         <label class="label" for="current_password">Senha atual</label>
@@ -43,12 +43,12 @@
         <div class="form-grid">
             <div>
                 <label class="label" for="password">Nova senha</label>
-                <input class="input" type="password" name="password" id="password" maxlength="8" autocomplete="new-password" required-input />
+                <input class="input" type="password" name="password" id="password" maxlength="72" autocomplete="new-password" required-input />
                 <div class="validate-message" id="password-message"></div>
             </div>
             <div>
                 <label class="label" for="confirm-password">Confirme a nova senha</label>
-                <input class="input" type="password" name="confirm-password" id="confirm-password" maxlength="8" autocomplete="new-password" required-input />
+                <input class="input" type="password" name="confirm-password" id="confirm-password" maxlength="72" autocomplete="new-password" required-input />
                 <div class="validate-message" id="confirm-password-message"></div>
             </div>
         </div>

@@ -342,7 +342,7 @@
         }
 
         public function countByClient($client){
-            $sql = $this->connect->prepare("SELECT COUNT(*) AS total FROM ".$this->table." WHERE client = :client");
+            $sql = $this->connect->prepare("SELECT COUNT(*) AS total FROM ".$this->table." WHERE client = :client AND user_created = ".(int) $_SESSION['id']);
             $sql->bindValue(":client", $client);
             $sql->execute();
 

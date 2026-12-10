@@ -18,55 +18,97 @@
                 exit(); 
             }
 
-            $userInput = addslashes($_POST['user']);
-            $pass = addslashes($_POST['password']);
+            $login = isset($_POST['user']) ? trim($_POST['user']) : "";
+            $pass = isset($_POST['password']) ? (string) $_POST['password'] : "";
+            $ip = substr(CLIENT_IP, 0, 45);
 
-            $userModel = new User();
-            $user = $userModel->getUser($userInput);
-
-            $_SESSION['input-name'] = "";
+            $_SESSION['input-name'] = $login;
             $_SESSION['user-message'] = "";
             $_SESSION['password-message'] = "";
-            $_SESSION['input-name'] = $userInput;
 
-            if($user == false){
-                $_SESSION['user-message'] = "Usuário não encontrado!";
-                return header("Location: /login");
-            }else if($user['status'] == 0){
-                $_SESSION['user-message'] = "A conta está desativada!";
-                return header("Location: /login");
-            }
-
-            if(password_verify($pass, $user['password'])){
-                $token = bin2hex(random_bytes(32));
-                $expires_at = date("Y-m-d H:i:s", strtotime("+4 hours"));
-
-                $session = new Session();
-                $session = $session->add($user['id'], CLIENT_IP, $token, $expires_at);
-
-                if($session){
-                    setcookie("token", $token, time() + 14400, '/');
-                    $_SESSION['id'] = $user['id'];
-                    $_SESSION["user-logged"] = $user['user'];
-                    $_SESSION["name"] = $user['name'];
-                    $_SESSION["email"] = $user['email'];
-                    $_SESSION["level"] = $user['level'];
-                    
-                }else{
-                    $_SESSION['message'] = [
-                        "status" => "error",
-                        "text" => "Operação não realizada. Tente novamente!"
-                    ];
-                    header("Location:: /login");
-                    exit();
-                }
-
-                header("Location: /painel");
-            }else{
-                $_SESSION['input-name'] = $userInput;
-                $_SESSION['password-message'] = "Senha incorreta!"; 
+            if($login === "" || $pass === ""){
+                $_SESSION['user-message'] = $login === "" ? "Digite o usuário ou e-mail." : "";
+                $_SESSION['password-message'] = $pass === "" ? "Digite a senha." : "";
                 header("Location: /login");
+                exit();
             }
+
+            $userModel = new User();
+
+            // Muitas tentativas erradas: espera 15 minutos (protege contra quem tenta adivinhar a senha)
+            if($userModel->tooManyAttempts($login, $ip)){
+                $_SESSION['password-message'] = "Muitas tentativas erradas. Aguarde 15 minutos ou use \"Esqueceu a senha?\".";
+                header("Location: /login");
+                exit();
+            }
+
+            $user = $userModel->getByLogin($login);
+
+            // Senhas antigas foram gravadas com addslashes: aceita e já regrava do jeito certo
+            $valid = false;
+            $legacy = false;
+            if($user){
+                if(password_verify($pass, $user['password'])){
+                    $valid = true;
+                }elseif(password_verify(addslashes($pass), $user['password'])){
+                    $valid = true;
+                    $legacy = true;
+                }
+            }
+
+            // Mesma mensagem para usuário inexistente e senha errada (não revela quem tem conta)
+            if(!$valid){
+                $userModel->addAttempt($login, $ip);
+                $_SESSION['password-message'] = "Usuário ou senha incorretos.";
+                header("Location: /login");
+                exit();
+            }
+
+            if($user['status'] == 0){
+                $_SESSION['user-message'] = "A conta está desativada!";
+                header("Location: /login");
+                exit();
+            }
+
+            $userModel->clearAttempts($login);
+
+            if($legacy || password_needs_rehash($user['password'], PASSWORD_DEFAULT)){
+                $userModel->updatePassword($user['id'], password_hash($pass, PASSWORD_DEFAULT));
+            }
+
+            $token = bin2hex(random_bytes(32));
+            $expires_at = date("Y-m-d H:i:s", strtotime("+4 hours"));
+
+            $session = new Session();
+
+            if(!$session->add($user['id'], CLIENT_IP, $token, $expires_at)){
+                $_SESSION['message'] = [
+                    "status" => "error",
+                    "text" => "Operação não realizada. Tente novamente!"
+                ];
+                header("Location: /login");
+                exit();
+            }
+
+            // Nova sessão a cada login (evita fixação de sessão)
+            session_regenerate_id(true);
+            unset($_SESSION['input-name'], $_SESSION['user-message'], $_SESSION['password-message']);
+
+            setcookie("token", $token, [
+                "expires" => time() + 14400,
+                "path" => "/",
+                "secure" => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== "off",
+                "httponly" => true,
+                "samesite" => "Lax"
+            ]);
+
+            $_SESSION['id'] = $user['id'];
+            $_SESSION["user-logged"] = $user['user'];
+            $_SESSION["name"] = $user['name'];
+            $_SESSION["email"] = $user['email'];
+            $_SESSION["level"] = $user['level'];
+
+            header("Location: /painel");
         }
 
         public function logout(){
