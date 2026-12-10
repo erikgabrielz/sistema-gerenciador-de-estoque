@@ -1,0 +1,162 @@
+<?php
+
+    // Configurações da loja (uma por usuário/loja): nome, logo, contatos, garantia...
+    class Setting extends Model{
+
+        private $table = "settings";
+        private static $installed = false;
+        private static $cache = [];
+
+        // Valores usados quando a loja ainda não configurou nada
+        const DEFAULTS = [
+            "store_name" => APP_NAME,
+            "store_phone" => "",
+            "store_whatsapp" => "",
+            "store_email" => "",
+            "store_address" => "",
+            "store_document" => "",
+            "store_logo" => "",
+            "warranty_days" => "90",
+            "deadline_days" => "3",
+            "warranty_text" => "Garantia de {dias} dias somente para o serviço descrito nesta ordem, a contar da data de entrega. A garantia não cobre quedas, contato com líquidos ou violação do aparelho. Aparelhos não retirados em até 90 dias após a conclusão do serviço poderão ser descartados.",
+
+            // Ordens de serviço
+            "budget_default" => "0",
+            "checklist_items" => "",
+
+            // Mensagens do WhatsApp (variáveis: {cliente} {aparelho} {os} {valor} {link} {loja})
+            "msg_aguardando_aprovacao" => "Olá {cliente}! Analisamos seu {aparelho} (O.S #{os}). O orçamento ficou em {valor}. Você pode aprovar ou recusar por este link: {link}",
+            "msg_aberta" => "Olá {cliente}! Recebemos seu {aparelho} aqui na {loja} (O.S #{os}). Você pode acompanhar o serviço em tempo real por este link: {link}",
+            "msg_em_andamento" => "Olá {cliente}! Seu {aparelho} já está em manutenção. Acompanhe por aqui: {link}",
+            "msg_concluida" => "Olá {cliente}! Seu {aparelho} está pronto para retirada! Valor: {valor}. Detalhes: {link}",
+            "msg_entregue" => "Olá {cliente}! Obrigado por confiar na {loja}. Qualquer coisa com o seu {aparelho}, é só chamar. Os detalhes do serviço ficam neste link: {link}",
+            "msg_cancelada" => "Olá {cliente}, o serviço do seu {aparelho} (O.S #{os}) foi cancelado. Qualquer dúvida, estamos à disposição.",
+
+            // Impressão
+            "print_qr" => "1",
+            "print_checklist" => "1",
+            "print_signatures" => "1",
+            "print_footer" => "",
+
+            // Estoque
+            "low_stock_limit" => "1"
+        ];
+
+        public function __construct(){
+            parent::__construct();
+
+            if(!self::$installed && !empty($this->connect)){
+                $this->connect->exec("
+                    CREATE TABLE IF NOT EXISTS `settings` (
+                      `user_id` int(11) NOT NULL,
+                      `name` varchar(50) NOT NULL,
+                      `value` text NOT NULL,
+                      PRIMARY KEY (`user_id`, `name`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+                ");
+                self::$installed = true;
+            }
+        }
+
+        // Todas as configurações de uma loja, já com os valores padrão
+        public function getAll($user_id){
+            if(isset(self::$cache[$user_id])){
+                return self::$cache[$user_id];
+            }
+
+            $values = self::DEFAULTS;
+
+            $sql = $this->connect->prepare("SELECT name, value FROM ".$this->table." WHERE user_id = :user_id");
+            $sql->bindValue(":user_id", $user_id);
+            $sql->execute();
+
+            foreach($sql->fetchAll() as $row){
+                $values[$row['name']] = $row['value'];
+            }
+
+            return self::$cache[$user_id] = $values;
+        }
+
+        public function save($user_id, $values){
+            $sql = $this->connect->prepare("REPLACE INTO ".$this->table." (user_id, name, value) VALUES (:user_id, :name, :value)");
+
+            foreach($values as $name => $value){
+                if(!array_key_exists($name, self::DEFAULTS)){
+                    continue;
+                }
+
+                $sql->bindValue(":user_id", $user_id);
+                $sql->bindValue(":name", $name);
+                $sql->bindValue(":value", $value);
+                $sql->execute();
+            }
+
+            unset(self::$cache[$user_id]);
+            return true;
+        }
+
+        // Atalho para as views: Setting::get("store_name")
+        // Sem $user_id, usa a loja do usuário logado
+        public static function get($name, $user_id = null){
+            if($user_id === null){
+                $user_id = isset($_SESSION['id']) ? $_SESSION['id'] : 0;
+            }
+
+            // Uma conexão só por página, mesmo chamando várias vezes
+            static $setting = null;
+            if($setting === null){
+                $setting = new Setting();
+            }
+
+            $values = $setting->getAll($user_id);
+
+            return isset($values[$name]) ? $values[$name] : "";
+        }
+
+        // Texto da garantia com o número de dias no lugar de {dias}
+        public static function warrantyText($user_id = null){
+            return str_replace("{dias}", self::get("warranty_days", $user_id), self::get("warranty_text", $user_id));
+        }
+
+        // Caminho da logo (ou da logo padrão do sistema)
+        public static function logoUrl($user_id = null){
+            $logo = self::get("store_logo", $user_id);
+            return BASE_URL."/".(!empty($logo) && file_exists($logo) ? $logo : "assets/media/tool.png");
+        }
+
+        // Itens do checklist da loja (chave => texto). Vazio = lista padrão do sistema.
+        public static function checklistItems($user_id = null){
+            $saved = json_decode(self::get("checklist_items", $user_id), true);
+
+            if(empty($saved) || !is_array($saved)){
+                return CHECKLIST_ITEMS;
+            }
+
+            $items = [];
+            foreach($saved as $item){
+                if(isset($item['key'], $item['label']) && $item['label'] !== ""){
+                    $items[$item['key']] = $item['label'];
+                }
+            }
+
+            return empty($items) ? CHECKLIST_ITEMS : $items;
+        }
+
+        // Itens para mostrar uma O.S já salva: os atuais + os que existiam quando a O.S foi feita
+        public static function checklistItemsFor($checklist, $user_id = null){
+            $items = self::checklistItems($user_id);
+
+            foreach(array_keys((array) $checklist) as $key){
+                if($key !== "_obs" && !isset($items[$key])){
+                    $items[$key] = isset(CHECKLIST_ITEMS[$key]) ? CHECKLIST_ITEMS[$key] : ucfirst(str_replace("_", " ", $key));
+                }
+            }
+
+            return $items;
+        }
+
+        // Liga/desliga (configurações do tipo checkbox)
+        public static function enabled($name, $user_id = null){
+            return self::get($name, $user_id) === "1";
+        }
+    }

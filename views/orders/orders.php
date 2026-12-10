@@ -6,36 +6,35 @@
     <article class="title-container">
         <div class="flex justify center title">
             <h1>Ordens de Serviço</h1>
-            <a href="/servicos/newOrder"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/add.png" /></button></a>
+            <a href="/servicos/newOrder" title="Nova ordem de serviço"><button class="button button-text"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/add.png" alt="" /> Nova O.S</button></a>
         </div>
     </article>
 
-    <article id="orders-items">
-        <div class="item">
-            <div class="item-desc">
-                <h3 class="item-title">Ordem de serviço #111</h3>
-                <p class="item-amount">troca de microfone</p>
-                <p class="item-price">valor do orçamento: R$ 70,00</p>
-            </div>
-            <div class="item-action">
-                <a href="#"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/edit.png" /></button></a>
-                <a href="#"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/verification.png" /></button></a>
-            </div>
+    <article class="flex center column" id="home-search">
+        <input class="input" id="search" type="search" placeholder="Pesquisar por nº, cliente, modelo, IMEI ou defeito" />
+        <div class="status-filter flex center wrap" id="status-filter">
+            <button type="button" class="chip active" data-status="">Todas <span class="chip-count" id="count-all">0</span></button>
+            <?php foreach(ORDER_STATUS as $key => $label): ?>
+                <button type="button" class="chip" data-status="<?php echo $key; ?>"><?php echo $label; ?> <span class="chip-count" id="count-<?php echo $key; ?>">0</span></button>
+            <?php endforeach; ?>
+            <button type="button" class="chip chip-late" data-status="late">Atrasadas <span class="chip-count" id="count-late">0</span></button>
         </div>
+    </article>
 
-        <div class="item">
+    <?php if(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "success"): ?>
+        <article id="home-msg" class="alert-msg success">
+            <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
+        </article>
+    <?php elseif(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "error"): ?>
+        <article id="home-msg" class="alert-msg error">
+            <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
+        </article>
+    <?php endif; ?>
+
+    <article id="orders-items">
+        <div class="item flex center justify">
             <div class="item-desc">
-                <h3 class="item-title">Ordem de serviço #222</h3>
-                <p class="item-amount">Troca de tela</p>
-                <p class="item-price">valor do orçamento: R$ 250,00</p>
-            </div>
-
-            <div class="item-action">
-                <a href="#"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/eye.png" alt="Visualizar ordem de serviço" title="Visualizar ordem de serviço" /></button></a>
-                <a href="#"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/verification.png" alt="Marcar como concluída" title="Marcar como concluída" /></button></a>
-                <a><button class="button"><img class="icon" src="/assets/media/close.png" alt="Cancelar/suspender ordem de serviço" title="Cancelar/suspender ordem de serviço" /></button></a>
-                <a><button class="button"><img class="icon" src="/assets/media/trash.png" alt="Excluír ordem de serviço" title="Excluír ordem de serviço" /></button></a>
-                <a href="#"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/edit.png" alt="Editar ordem de serviço" title="Editar ordem de serviço" /></button></a>
+                <h3 id="item-title" class="item-title">Carregando<span id="loading"></span></h3>
             </div>
         </div>
     </article>

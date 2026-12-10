@@ -3,14 +3,22 @@
     class Category extends Model{
 
         private $table = "categories";
+        private $col = "category";
 
         public function getCategory($id = ""){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT * FROM ".$this->table);
+            $sql = "SELECT * FROM ".$this->table;
 
             if(!empty($id)){
-                $sql = $sql." WHERE id = ".$id;
+                $sql = $sql." WHERE id = :id";
+            }
+
+            $sql = $sql." ORDER BY ".$this->col;
+            $sql = $this->connect->prepare($sql);
+
+            if(!empty($id)){
+                $sql->bindValue(":id", $id);
             }
 
             $sql->execute();
@@ -30,8 +38,9 @@
             $sql = $this->connect->prepare("INSERT INTO ".$this->table." VALUES (default, :category)");
             $sql->bindValue(":category", $category);
 
+            // Retorna o id novo (a tela de cadastros usa para mostrar o item sem recarregar)
             if($sql->execute()){
-                $response = true;
+                $response = $this->connect->lastInsertId();
             }
 
             return $response;
@@ -40,7 +49,7 @@
         public function update($value, $id){
             $response = false;
 
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `category` = :category, modified = NOW() WHERE id = :id");
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `category` = :category WHERE id = :id");
             $sql->bindParam(":id", $id);
             $sql->bindParam(":category", $value);
 

@@ -18,16 +18,18 @@
             INNER JOIN suppliers on stock.supplier = suppliers.id
             ";
 
+            $where = [];
+
             if(!empty($id)){
-                $sql = $sql."WHERE ".$this->table.".id = ".$id;
+                $where[] = $this->table.".id = ".(int) $id;
             }
 
             if(!empty($user_id)){
-                $sql = $sql."WHERE ".$this->table.".user_created = ".$user_id;
+                $where[] = $this->table.".user_created = ".(int) $user_id;
             }
 
-            if(!empty($id) && !empty($user_id)){
-                $sql = $sql." WHERE ".$this->table.".id = ".$id." AND ".$this->table.".user_created = ".$user_id;
+            if(count($where) > 0){
+                $sql = $sql." WHERE ".implode(" AND ", $where);
             }
 
             $sql = $this->connect->prepare($sql);
@@ -64,8 +66,7 @@
             foreach($data as $key => $value){
                 $key = ":".strtolower($key);
                 if($key == ":price"){
-                    $value = substr($value, 4);
-                    $value = str_replace(",", ".", $value);
+                    $value = ((int) preg_replace("/\D/", "", $value)) / 100;
                 }
 
                 $sql->bindValue($key, $value);
@@ -91,8 +92,7 @@
             foreach($data as $key => $value){
                 $key = ":".strtolower($key);
                 if($key == ":price"){
-                    $value = substr($value, 4);
-                    $value = str_replace(",", ".", $value);
+                    $value = ((int) preg_replace("/\D/", "", $value)) / 100;
                 }
 
                 $sql->bindValue($key, $value);
@@ -128,36 +128,46 @@
 
         public function sell($id){
             $response = false;
-            $price = "";
 
-            $sql = $this->connect->prepare("SELECT price FROM ".$this->table." WHERE id = :id");
+            // Só dá baixa se ainda houver quantidade disponível
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `quantity` = `quantity` - 1 WHERE `id` = :id AND `quantity` > 0");
             $sql->bindParam(":id", $id);
             $sql->execute();
 
             if($sql->rowCount() > 0){
+                $sql = $this->connect->prepare("SELECT price FROM ".$this->table." WHERE id = :id");
+                $sql->bindParam(":id", $id);
+                $sql->execute();
                 $price = $sql->fetch();
-            }
 
-            $sql = $this->connect->prepare("INSERT INTO sales VALUES (default, :price, default, :user_sale)");
-            $sql->bindValue(":price", $price["price"]);
-            $sql->bindValue(":user_sale", $_SESSION['id']);
-
-            if($sql->execute()){
-                $response = 1;
-            }
-
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `quantity` = `quantity` - 1 WHERE `id` = :id AND `quantity` > 0");
-            $sql->bindParam(":id", $id);
-
-            if($sql->execute()){
-                $response += 1;
-                
-            }
-
-            if($response == 2){
-                header("Location: /");
+                $sale = new Sale();
+                $response = $sale->add($price["price"]);
             }
 
             return $response;
+        }
+
+        // Quantos itens do estoque usam um valor de uma tabela auxiliar (marca, categoria...)
+        public function countBy($column, $id){
+            if(!in_array($column, STOCK_COLUMNS)){
+                return 0;
+            }
+
+            $sql = $this->connect->prepare("SELECT COUNT(*) AS total FROM ".$this->table." WHERE `".$column."` = :id");
+            $sql->bindValue(":id", $id);
+            $sql->execute();
+
+            return (int) $sql->fetch()["total"];
+        }
+
+        // Quantos itens do estoque usam cada valor de uma coluna: [id => total]
+        public function usageCounts($column){
+            if(!in_array($column, STOCK_COLUMNS)){
+                return [];
+            }
+
+            $rows = $this->connect->query("SELECT `".$column."` AS id, COUNT(*) AS total FROM ".$this->table." GROUP BY `".$column."`")->fetchAll();
+
+            return array_column($rows, "total", "id");
         }
     }

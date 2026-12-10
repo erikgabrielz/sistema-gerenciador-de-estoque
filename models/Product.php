@@ -3,14 +3,22 @@
     class Product extends Model{
 
         private $table = "products";
+        private $col = "product";
 
         public function getProduct($id = ""){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT * FROM ".$this->table);
+            $sql = "SELECT * FROM ".$this->table;
 
             if(!empty($id)){
-                $sql = $sql." WHERE id = ".$id;
+                $sql = $sql." WHERE id = :id";
+            }
+
+            $sql = $sql." ORDER BY ".$this->col;
+            $sql = $this->connect->prepare($sql);
+
+            if(!empty($id)){
+                $sql->bindValue(":id", $id);
             }
 
             $sql->execute();
@@ -28,8 +36,9 @@
             $sql = $this->connect->prepare("INSERT INTO ".$this->table." VALUES (default, :product)");
             $sql->bindValue(":product", $product);
 
+            // Retorna o id do modelo novo (usado pelo cadastro rápido no modal)
             if($sql->execute()){
-                $response = true;
+                $response = $this->connect->lastInsertId();
             }
 
             return $response;
@@ -38,9 +47,9 @@
         public function update($value, $id){
             $response = false;
 
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `extra` = :extra, modified = NOW() WHERE id = :id");
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `product` = :product WHERE id = :id");
             $sql->bindParam(":id", $id);
-            $sql->bindParam(":extra", $value);
+            $sql->bindParam(":product", $value);
 
             if($sql->execute()){
                 $response = true;

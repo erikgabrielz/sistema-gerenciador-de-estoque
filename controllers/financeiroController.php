@@ -65,11 +65,14 @@
             $data['statistics']["stock"] = $stock->getStatistics();
             $data['statistics']['sales'] = $sale->getSale($start, $end);
 
+            $order = new Order();
+            $data['statistics']['orders'] = $order->getProfit($start, $end);
+
             $this->loadView("finance/finance", $data);
         }
 
         public function limparFiltros() {
-            unset($_POST['stat']);
+            unset($_POST['start']);
             unset($_POST['end']);
 
             header("Location: /financeiro");

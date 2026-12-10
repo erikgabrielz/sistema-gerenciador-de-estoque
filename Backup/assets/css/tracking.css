@@ -1,0 +1,187 @@
+/* Página pública de acompanhamento da O.S */
+
+body{
+    color: var(--font-color-2);
+}
+
+.tracking{
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 20px 16px 40px;
+}
+
+.tracking-brand{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 10px 0 20px;
+    font-size: 14pt;
+    font-weight: 600;
+
+    img{
+        width: 24px;
+        height: 24px;
+    }
+}
+
+.tracking-card{
+    background-color: #222;
+    border: 1px solid var(--bg-input);
+    border-radius: 20px;
+    padding: 22px;
+    margin-bottom: 15px;
+
+    h1{
+        font-size: 18pt;
+        margin: 4px 0;
+    }
+
+    h2{
+        font-size: 12pt;
+        margin-bottom: 12px;
+    }
+}
+
+.tracking-muted{
+    color: var(--font-color-1);
+    font-size: 10pt;
+}
+
+.center{
+    text-align: center;
+}
+
+.tracking-error{
+    color: #fca5a5;
+    margin: 10px 0;
+    font-size: 10pt;
+}
+
+.tracking-search{
+    display: flex;
+    gap: 8px;
+    margin-top: 15px;
+
+    .input{
+        text-transform: uppercase;
+        letter-spacing: 2px;
+    }
+
+    .button{
+        width: 120px;
+        margin: 0;
+        background-color: var(--font-color-2);
+        color: var(--bg-color);
+        font-weight: 600;
+    }
+}
+
+/* Status atual em destaque */
+.tracking-status{
+    text-align: center;
+    font-size: 14pt;
+    font-weight: 700;
+    border-radius: 15px;
+    padding: 14px;
+    margin: 18px 0;
+    color: #fff;
+}
+
+.status-aberta{ background-color: #1d4ed8; }
+.status-em_andamento{ background-color: #b45309; }
+.status-concluida{ background-color: #15803d; }
+.status-cancelada{ background-color: #4b5563; }
+
+/* Linha do tempo */
+.timeline{
+    list-style: none;
+
+    li{
+        position: relative;
+        display: flex;
+        gap: 14px;
+        padding-bottom: 20px;
+    }
+
+    li:not(:last-child)::before{
+        content: "";
+        position: absolute;
+        left: 9px;
+        top: 22px;
+        bottom: 0;
+        width: 2px;
+        background-color: var(--bg-input);
+    }
+
+    li.done:not(:last-child)::before{
+        background-color: #22c55e;
+    }
+
+    p{
+        color: var(--font-color-1);
+        font-size: 9pt;
+        margin-top: 2px;
+    }
+
+    small{
+        color: var(--font-color-1);
+        font-size: 8pt;
+    }
+
+    .todo strong{
+        color: var(--font-color-1);
+    }
+}
+
+.timeline-dot{
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--bg-input);
+    background-color: var(--bg-color);
+    margin-top: 1px;
+}
+
+.done .timeline-dot{
+    background-color: #22c55e;
+    border-color: #22c55e;
+}
+
+.current .timeline-dot{
+    border-color: #f59e0b;
+    background-color: #f59e0b;
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, .25);
+    animation: pulse 1.6s infinite;
+}
+
+@keyframes pulse{
+    50%{ box-shadow: 0 0 0 9px rgba(245, 158, 11, .08); }
+}
+
+/* Detalhes */
+.tracking-details{
+    dt{
+        color: var(--font-color-1);
+        font-size: 8pt;
+        text-transform: uppercase;
+        margin-top: 10px;
+    }
+
+    dd{
+        font-size: 11pt;
+        margin-top: 2px;
+    }
+}
+
+.tracking-price{
+    font-size: 14pt !important;
+    font-weight: 700;
+}
+
+.tracking-footer{
+    text-align: center;
+    color: var(--font-color-1);
+    font-size: 8pt;
+}

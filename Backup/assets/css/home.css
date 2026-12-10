@@ -1,0 +1,25 @@
+.item-action{
+    width: 100px;
+}
+
+#home-search .input, #home-items{
+    margin: 10px auto 10px;
+    width: 100%;
+    max-width: var(--max-width);
+}
+
+#home-search .filter-out-of-stock {
+    padding: 15px;
+    text-align: center;
+    label {
+        color: white;
+        margin-left: 10px;
+    }
+}
+
+.item-action .button{
+    width: 100px;
+}
+
+
+

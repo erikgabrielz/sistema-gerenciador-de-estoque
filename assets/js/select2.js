@@ -55,21 +55,36 @@ $(document).ready(function() {
 });
 
 $(document).ready(function() {
-  $('#name').select2({
+  $('#client').select2({
     placeholder: "Selecione uma opção",
     allowClear: false
   });
 });
 
 $(document).ready(function() {
-  $('#model').select2({
+  $('#form-order #product').select2({
     placeholder: "Selecione uma opção",
     allowClear: false
   });
 });
 
+$(document).ready(function() {
+  $('#part-select').select2({
+    placeholder: "Selecione uma peça do estoque",
+    allowClear: false,
+    width: '100%'
+  });
+});
 
-if(window.location.href.indexOf("/clientes/add") || window.location.href.indexOf("/clientes/edit")){
+// O select2 dispara "change" pelo jQuery; repassa como evento nativo para a validação da O.S
+$(document).ready(function() {
+  $('#client, #form-order #product').on('change', function() {
+    this.dispatchEvent(new Event('input'));
+  });
+});
+
+
+if((window.location.href.indexOf("/clientes/add") != -1 || window.location.href.indexOf("/clientes/edit") != -1) && document.getElementById('cpf')){
 	{
 		const input = document.getElementById('cpf');
 		const maskOptions = {

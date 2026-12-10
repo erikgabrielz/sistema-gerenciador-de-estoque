@@ -1,0 +1,13 @@
+#config-form{
+    width: 100%;
+    max-width: var(--max-width);
+    margin: auto;
+}
+
+.logout-button{
+    text-align: center;
+    margin: auto;
+    margin-top: 20px;
+    width: 100%;
+    max-width: var(--max-width);
+}

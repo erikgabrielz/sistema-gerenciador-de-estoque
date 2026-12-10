@@ -6,7 +6,7 @@
     <article class="title-container">
         <div class="flex justify center title">
             <h1>Clientes</h1>
-            <a href="/clientes/add"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/add.png" /></button></a>
+            <a href="/clientes/add" title="Cadastrar cliente"><button class="button button-text"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/add.png" alt="" /> Novo cliente</button></a>
         </div>
     </article>
 

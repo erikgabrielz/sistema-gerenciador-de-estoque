@@ -1,0 +1,7 @@
+php_value display_errors On
+php_value mbstring.http_input auto
+php_value date.timezone America/Sao_Paulo
+rewriteEngine On
+rewriteCond %{REQUEST_FILENAME} !-f
+rewriteCond %{REQUEST_FILENAME} !-d
+rewriteRule ^(.*)$ /index.php/$1 [L]

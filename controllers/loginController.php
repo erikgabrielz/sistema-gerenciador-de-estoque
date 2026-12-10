@@ -61,7 +61,7 @@
                     exit();
                 }
 
-                header("Location: /");
+                header("Location: /painel");
             }else{
                 $_SESSION['input-name'] = $userInput;
                 $_SESSION['password-message'] = "Senha incorreta!"; 

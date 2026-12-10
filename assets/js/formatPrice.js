@@ -6,7 +6,7 @@ function formatarValor(valor) {
 
 const campoPreco = document.getElementById("price");
 
-if (window.location.href == `${BASE_URL}/home/add` || window.location.href.indexOf(`${BASE_URL}/home/edit`) != -1) {
+if (window.location.href == `${BASE_URL}/home/add` || window.location.href.indexOf(`${BASE_URL}/home/edit`) != -1 || window.location.href.indexOf(`${BASE_URL}/servicos/newOrder`) != -1 || window.location.href.indexOf(`${BASE_URL}/servicos/edit`) != -1) {
     input = document.getElementById("price");
     input.value = formatarValor(input.value);
 

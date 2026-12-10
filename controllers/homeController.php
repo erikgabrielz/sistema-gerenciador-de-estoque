@@ -216,12 +216,13 @@
             }
 
             if(empty($id)){
-                header("Location: index.php");
+                header("Location: /");
+                exit();
             }
 
             $_SESSION['message'] = [
                 "status" => "error",
-                "text" => "Operação não realizada. Tente novamente!"
+                "text" => "Venda não realizada: o item está sem estoque."
             ];
 
             $stock = new Stock();

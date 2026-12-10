@@ -13,6 +13,7 @@
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/add-items.css">
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/database-magement.css">
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/finance.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/dashboard.css">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/select2.css">
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/media-queryes.css">
@@ -31,22 +32,43 @@
     <header class="flex">
         <nav class="container flex center justify wrap">
             <section>
-                <a href="<?php echo BASE_URL; ?>">
+                <?php $logged = isset($_SESSION['user-logged']) && !empty($_SESSION['user-logged']); ?>
+                <a href="<?php echo $logged ? "/painel" : BASE_URL; ?>">
                     <article class="flex center" id="icon">
-                        <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/tool.png"/>
-                        <p><?php echo APP_NAME; ?></p>
+                        <img class="icon brand-logo" src="<?php echo $logged ? Setting::logoUrl() : BASE_URL."/assets/media/tool.png"; ?>" alt=""/>
+                        <p><?php echo htmlspecialchars($logged ? Setting::get("store_name") : APP_NAME); ?></p>
                     </article>
                 </a>
             </section>
 
             <section>
-                <article class="flex">
+                <article class="flex center" id="main-menu">
                     <?php if (isset($_SESSION['user-logged']) && !empty($_SESSION['user-logged'])): ?>
-                        <a href="/"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/home.png"/></a>
-                        <a href="/servicos"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/clipboard.png"/></a>
-                        <a href="/clientes"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/client.png"/></a>
-                        <a href="/financeiro"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/money.png"/></a>
-                        <a href="/configuracoes"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/config.png"/></a>
+                        <?php
+                            // Menu: caminho => [ícone, rótulo]
+                            $menu = [
+                                "/painel" => ["storage.png", "Painel"],
+                                "/" => ["home.png", "Estoque"],
+                                "/servicos" => ["clipboard.png", "Serviços"],
+                                "/clientes" => ["client.png", "Clientes"],
+                                "/financeiro" => ["money.png", "Financeiro"],
+                                "/configuracoes" => ["config.png", "Configurações"]
+                            ];
+
+                            $currentPath = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+                        ?>
+                        <?php foreach($menu as $path => $link): ?>
+                            <?php
+                                // Cadastros auxiliares (/database) ficam dentro de Configurações
+                                $active = $path == "/"
+                                    ? ($currentPath == "/" || strpos($currentPath, "/home") === 0)
+                                    : (strpos($currentPath, $path) === 0 || ($path == "/configuracoes" && strpos($currentPath, "/database") === 0));
+                            ?>
+                            <a class="nav-link <?php echo $active ? "active" : ""; ?>" href="<?php echo $path; ?>" title="<?php echo $link[1]; ?>">
+                                <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/<?php echo $link[0]; ?>" alt=""/>
+                                <span><?php echo $link[1]; ?></span>
+                            </a>
+                        <?php endforeach; ?>
                     <?php else: ?>
                         <section>
                             <article>

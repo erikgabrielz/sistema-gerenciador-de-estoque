@@ -35,3 +35,32 @@
     }
 
 }
+
+#tables-nav{
+    max-width: var(--max-width);
+    margin: 20px auto 0;
+}
+
+#data-tables table{
+    scroll-margin-top: 20px;
+}
+
+#data-tables .table-actions{
+    display: flex;
+    gap: 5px;
+
+    a, > .button{
+        flex: 1;
+    }
+}
+
+#form-database{
+    max-width: var(--max-width);
+    margin: auto;
+}
+
+.form-hint{
+    color: var(--font-color-1);
+    font-size: 9pt;
+    margin: 0 0 10px 10px;
+}

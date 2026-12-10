@@ -1,0 +1,213 @@
+<?php
+    // Formulário compartilhado entre "Nova O.S" e "Editar O.S"
+    // Variáveis esperadas: $action, $submitText, $clients, $models e (opcional) $current
+    $current = isset($current) ? $current : [];
+    $stock = isset($stock) ? $stock : [];
+    $parts = isset($parts) ? $parts : [];
+    $photos = isset($photos) ? $photos : [];
+    $isNew = empty($current['id']);
+    $checklist = !empty($current['checklist']) ? json_decode($current['checklist'], true) : [];
+    $value = function($key) use ($current){
+        return isset($current[$key]) ? htmlspecialchars($current[$key]) : "";
+    };
+?>
+
+<article id="config-form">
+    <form method="POST" id="form-order" action="<?php echo $action; ?>" enctype="multipart/form-data" novalidate>
+
+        <h3 class="form-section">Cliente e aparelho</h3>
+
+        <div class="label-row flex justify center">
+            <label class="label" for="client">Cliente *</label>
+            <button type="button" class="label-link link-button" data-quick-add="client">+ Cadastrar cliente</button>
+        </div>
+        <select class="input" name="client" id="client">
+            <option value="">Selecione uma opção</option>
+            <?php if(!empty($clients)): foreach($clients as $client): ?>
+                <option value="<?php echo $client['id'] ?>" <?php echo $value("client") == $client['id'] ? "selected" : ""; ?>><?php echo htmlspecialchars($client['name'].(preg_match("/^n[ãa]o informado$/iu", trim($client['cpf'])) || trim($client['cpf']) === "" ? "" : " - ".$client['cpf'])); ?></option>
+            <?php endforeach; endif; ?>
+        </select>
+        <div class="validate-message" id="client-message"></div>
+
+        <div class="label-row flex justify center">
+            <label class="label" for="product">Marca/Modelo do celular *</label>
+            <button type="button" class="label-link link-button" data-quick-add="model">+ Cadastrar modelo</button>
+        </div>
+        <select class="input" name="product" id="product">
+            <option value="">Selecione uma opção</option>
+            <?php if(!empty($models)): foreach($models as $model): ?>
+                <option value="<?php echo $model['id'] ?>" <?php echo $value("product") == $model['id'] ? "selected" : ""; ?>><?php echo $model['product'] ?></option>
+            <?php endforeach; endif; ?>
+        </select>
+        <div class="validate-message" id="product-message"></div>
+
+        <label class="label" for="imei">IMEI / Nº de série</label>
+        <input class="input" type="text" name="imei" id="imei" maxlength="20" autocomplete="off" value="<?php echo $value("imei"); ?>" />
+
+        <?php
+            // Padrão é salvo como "padrao:1-5-9" (bolinhas numeradas de 1 a 9, da esquerda para a direita)
+            $lockValue = isset($current['device_password']) ? $current['device_password'] : "";
+            $isPattern = strpos($lockValue, "padrao:") === 0;
+        ?>
+        <label class="label">Desbloqueio do aparelho</label>
+        <div class="lock-type flex wrap" role="radiogroup">
+            <label class="chip <?php echo !$isPattern ? "active" : ""; ?>"><input type="radio" name="lock_type" value="senha" <?php echo !$isPattern ? "checked" : ""; ?> /> Senha</label>
+            <label class="chip <?php echo $isPattern ? "active" : ""; ?>"><input type="radio" name="lock_type" value="padrao" <?php echo $isPattern ? "checked" : ""; ?> /> Padrão (desenho)</label>
+        </div>
+
+        <input type="hidden" name="device_password" id="device_password" value="<?php echo htmlspecialchars($lockValue); ?>" />
+
+        <div id="lock-password" class="<?php echo $isPattern ? "hidden" : ""; ?>">
+            <input class="input" type="text" id="lock-password-input" maxlength="30" autocomplete="off" placeholder="Senha ou PIN do aparelho (deixe vazio se não tiver)" value="<?php echo !$isPattern ? htmlspecialchars($lockValue) : ""; ?>" />
+        </div>
+
+        <div id="lock-pattern" class="<?php echo !$isPattern ? "hidden" : ""; ?>">
+            <div class="pattern-box">
+                <svg id="pattern-pad" viewBox="0 0 300 300" aria-label="Desenhe o padrão de desbloqueio"></svg>
+                <div class="pattern-side">
+                    <p class="form-hint">Desenhe o padrão arrastando pelas bolinhas, começando pela bolinha onde o cliente começa. O início fica marcado com um anel.</p>
+                    <p class="pattern-sequence" id="pattern-sequence">Nenhum padrão desenhado</p>
+                    <button class="button button-secondary" type="button" id="pattern-clear">Limpar desenho</button>
+                </div>
+            </div>
+        </div>
+
+        <h3 class="form-section">Checklist de entrada <small>(como o aparelho chegou)</small></h3>
+
+        <div class="checklist-actions">
+            <button class="label-link link-button" type="button" data-check-all="ok">Marcar tudo OK</button>
+            <button class="label-link link-button" type="button" data-check-all="">Limpar</button>
+        </div>
+
+        <div class="checklist">
+            <?php foreach(Setting::checklistItemsFor($checklist) as $item => $label): ?>
+                <?php $answer = isset($checklist[$item]) ? $checklist[$item] : ""; ?>
+                <div class="checklist-item">
+                    <span><?php echo $label; ?></span>
+                    <div class="segmented">
+                        <?php foreach(CHECKLIST_OPTIONS as $option => $optionLabel): ?>
+                            <label class="segment segment-<?php echo $option === "" ? "na" : $option; ?>" title="<?php echo $optionLabel; ?>">
+                                <input type="radio" name="checklist[<?php echo $item; ?>]" value="<?php echo $option; ?>" <?php echo $answer === $option ? "checked" : ""; ?> />
+                                <?php echo $option === "ok" ? "OK" : ($option === "defeito" ? "Defeito" : "N/T"); ?>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <p class="form-hint">N/T = não testado (ex.: aparelho não liga).</p>
+
+        <label class="label" for="checklist_notes">Estado físico do aparelho</label>
+        <textarea class="input textarea" name="checklist_notes" id="checklist_notes" rows="2" placeholder="Ex.: riscos na tampa traseira, tela trincada no canto superior, sem chip"><?php echo isset($checklist['_obs']) ? htmlspecialchars($checklist['_obs']) : ""; ?></textarea>
+
+        <label class="label">Fotos do aparelho</label>
+        <div class="photos" id="photos">
+            <?php foreach($photos as $photo): ?>
+                <label class="photo" title="Clique para marcar e remover ao salvar">
+                    <img src="<?php echo BASE_URL."/".htmlspecialchars($photo['file']); ?>" alt="" />
+                    <input type="checkbox" name="delete_photos[]" value="<?php echo $photo['id']; ?>" />
+                    <span class="photo-remove">Remover</span>
+                </label>
+            <?php endforeach; ?>
+            <label class="photo photo-add" for="photo-input">
+                <span>+</span>
+                <small>Adicionar fotos</small>
+            </label>
+        </div>
+        <input type="file" name="photos[]" id="photo-input" accept="image/*" multiple hidden />
+        <p class="form-hint">Até 12 fotos. No celular, abre a câmera ou a galeria. As fotos são reduzidas antes de enviar.</p>
+
+        <h3 class="form-section">Serviço</h3>
+
+        <label class="label" for="defect">Defeito relatado pelo cliente *</label>
+        <textarea class="input textarea" name="defect" id="defect" rows="3" placeholder="Ex.: tela trincada, touch não funciona"><?php echo $value("defect"); ?></textarea>
+        <div class="validate-message" id="defect-message"></div>
+
+        <label class="label" for="service">Serviço a ser realizado *</label>
+        <textarea class="input textarea" name="service" id="service" rows="3" placeholder="Ex.: troca de frontal"><?php echo $value("service"); ?></textarea>
+        <div class="validate-message" id="service-message"></div>
+
+        <label class="label" for="deadline">Prazo de entrega</label>
+        <input class="input input-date" type="date" name="deadline" id="deadline" value="<?php echo $value("deadline"); ?>" />
+        <div class="deadline-shortcuts">
+            <?php foreach([0 => "Hoje", 1 => "Amanhã", 3 => "3 dias", 7 => "1 semana"] as $days => $label): ?>
+                <button type="button" class="chip" data-days="<?php echo $days; ?>"><?php echo $label; ?></button>
+            <?php endforeach; ?>
+        </div>
+
+        <h3 class="form-section">Peças utilizadas <small>(opcional)</small></h3>
+
+        <div class="parts-picker">
+            <select class="input" id="part-select">
+                <option value="">Selecione uma peça do estoque</option>
+                <?php foreach($stock as $item): ?>
+                    <?php
+                        $partName = $item['category']." ".$item['product']." - ".$item['brand'].(stripos($item['type'], "aplica") === false ? " (".$item['type'].")" : "");
+                        $partName = htmlspecialchars($partName);
+                    ?>
+                    <option value="<?php echo $item['id']; ?>"
+                        data-name="<?php echo $partName; ?>"
+                        data-price="<?php echo $item['price']; ?>"
+                        data-qty="<?php echo $item['quantity']; ?>"
+                        <?php echo $item['quantity'] <= 0 ? "disabled" : ""; ?>>
+                        <?php echo $partName." · R$ ".number_format($item['price'], 2, ",", ".")." · ".($item['quantity'] > 0 ? $item['quantity']." em estoque" : "sem estoque"); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <input class="input" type="number" id="part-qty" min="1" max="99" value="1" aria-label="Quantidade" />
+            <button class="button" type="button" id="add-part">Adicionar</button>
+        </div>
+        <div class="validate-message" id="part-message"></div>
+
+        <button class="label-link link-button" type="button" id="toggle-extra-part">+ Peça que não está no estoque</button>
+
+        <div class="extra-part hidden" id="extra-part">
+            <input class="input" type="text" id="extra-description" maxlength="255" placeholder="Descrição da peça (ex.: Conector de carga USB-C)" />
+            <input class="input" type="tel" id="extra-cost" value="R$ 0,00" aria-label="Valor de custo da peça" title="Valor que você pagou pela peça" />
+            <input class="input" type="number" id="extra-qty" min="1" max="99" value="1" aria-label="Quantidade" />
+            <button class="button" type="button" id="add-extra-part">Adicionar</button>
+        </div>
+
+        <div id="parts-list"></div>
+
+        <label class="label" for="price">Valor cobrado do cliente</label>
+        <input class="input" type="tel" name="price" id="price" value="R$ <?php echo number_format(isset($current['price']) ? $current['price'] : 0, 2, ",", "."); ?>" />
+
+        <div class="profit-summary" id="profit-summary">
+            <div><span>Custo das peças</span><strong id="summary-cost">R$ 0,00</strong></div>
+            <div><span>Valor cobrado</span><strong id="summary-price">R$ 0,00</strong></div>
+            <div><span>Lucro estimado</span><strong id="summary-profit">R$ 0,00</strong></div>
+        </div>
+        <p class="form-hint">A baixa das peças no estoque acontece quando a O.S é concluída.</p>
+
+        <?php if($isNew): ?>
+            <label class="budget-option">
+                <input type="checkbox" name="send_budget" value="1" <?php echo Setting::enabled("budget_default") ? "checked" : ""; ?> />
+                <div>
+                    <strong>Enviar orçamento para o cliente aprovar</strong>
+                    <span>A O.S começa como "Aguardando aprovação". O cliente aprova ou recusa pelo link de acompanhamento (envie pelo WhatsApp).</span>
+                </div>
+            </label>
+        <?php endif; ?>
+
+        <label class="label" for="notes">Observações internas</label>
+        <textarea class="input textarea" name="notes" id="notes" rows="2" placeholder="Ex.: aparelho com arranhões na tampa"><?php echo $value("notes"); ?></textarea>
+
+        <div class="flex justify add-button">
+            <a class="button button-secondary" href="/servicos">Cancelar</a>
+            <input class="button" type="submit" value="<?php echo $submitText; ?>" />
+        </div>
+    </form>
+</article>
+
+<script>
+    // Peças já vinculadas (na edição)
+    const ORDER_PARTS = <?php echo json_encode(array_map(function($part){
+        return [
+            "stock_id" => (int) $part['stock_id'],
+            "description" => $part['description'],
+            "quantity" => (int) $part['quantity'],
+            "cost" => (float) $part['cost']
+        ];
+    }, $parts)); ?>;
+</script>

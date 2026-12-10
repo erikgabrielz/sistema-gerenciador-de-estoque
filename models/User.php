@@ -46,4 +46,25 @@
 
             return $response;
         }
+    
+        public function getById($id){
+            $sql = $this->connect->prepare("SELECT * FROM users WHERE id = :id");
+            $sql->bindValue(":id", $id);
+            $sql->execute();
+
+            return $sql->fetch();
+        }
+
+        public function updateName($id, $name){
+            $sql = $this->connect->prepare("UPDATE users SET `name` = :name, modified = NOW() WHERE id = :id");
+            $sql->bindValue(":id", $id);
+            $sql->bindValue(":name", $name);
+
+            if($sql->execute()){
+                $_SESSION['name'] = $name;
+                return true;
+            }
+
+            return false;
+        }
     }

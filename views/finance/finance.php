@@ -52,6 +52,21 @@
             <p>Total vendido no período:</p>
             <span class="numbers"><?php echo "R$ ".number_format($statistics["sales"]["total_price"], 2, ",", "."); ?></span>
         </div>
+
+        <div class="item flex center column">
+            <p>Serviços concluídos:</p>
+            <span class="numbers"><?php echo $statistics["orders"]["total_orders"]; ?></span>
+        </div>
+
+        <div class="item flex center column">
+            <p>Custo de peças nos serviços:</p>
+            <span class="numbers"><?php echo "R$ ".number_format($statistics["orders"]["total_cost"], 2, ",", "."); ?></span>
+        </div>
+
+        <div class="item flex center column">
+            <p>Lucro com serviços:</p>
+            <span class="numbers"><?php echo "R$ ".number_format($statistics["orders"]["total_profit"], 2, ",", "."); ?></span>
+        </div>
     </article>
 </section>
 

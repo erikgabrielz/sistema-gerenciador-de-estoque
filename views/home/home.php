@@ -7,7 +7,7 @@
         <div class="flex justify center title">
             <h1>Estoque</h1>
             <?php if(isset($_SESSION['user-logged']) && $_SESSION['user-logged']): ?>
-                <a href="/home/add"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/add.png" /></button></a>
+                <a href="/home/add" title="Adicionar produto ao estoque"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/add.png" /></button></a>
             <?php endif; ?>
         </div>
     </article>

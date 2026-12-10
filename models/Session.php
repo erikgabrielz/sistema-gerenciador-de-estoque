@@ -50,4 +50,23 @@
 
             return $response;
         }
+    
+        // Sessões ativas do usuário (Configurações > Minha conta)
+        public function getByUser($user_id){
+            $sql = $this->connect->prepare("SELECT id, ip, token, created, expire FROM ".$this->table." WHERE user_id = :user_id AND expire > NOW() ORDER BY created DESC");
+            $sql->bindValue(":user_id", $user_id);
+            $sql->execute();
+
+            return $sql->fetchAll();
+        }
+
+        // Encerra todas as sessões do usuário, menos a atual
+        public function deleteOthers($user_id, $token){
+            $sql = $this->connect->prepare("DELETE FROM ".$this->table." WHERE user_id = :user_id AND token <> :token");
+            $sql->bindValue(":user_id", $user_id);
+            $sql->bindValue(":token", $token);
+            $sql->execute();
+
+            return $sql->rowCount();
+        }
     }

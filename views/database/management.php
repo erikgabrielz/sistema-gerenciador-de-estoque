@@ -1,84 +1,44 @@
 <?php
-    require_once("views/header.php");
+    $settingsActive = "estoque";
+    require("views/config/top.php");
+    $first = array_key_first($tables);
 ?>
 
-<section class="container">
-    <article class="title-container">
-        <div class="flex justify center title">
-            <h1>Gerenciar Banco de dados</h1>
+<article class="settings-card db-card">
+    <div class="settings-card-title">
+        <div>
+            <h2>Cadastros auxiliares</h2>
+            <p class="form-hint">Listas usadas no cadastro do estoque e das ordens de serviço.</p>
         </div>
-    </article>
+        <a class="label-link" href="/configuracoes/estoque">&larr; Estoque e cadastros</a>
+    </div>
 
-    <?php if(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "success"): ?>
-        <article id="home-msg" class="alert-msg success">
-            <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
-        </article>
-    <?php elseif(isset($_SESSION['message']) && !empty($_SESSION['message']) && $_SESSION['message']['status'] == "error"): ?>
-        <article id="home-msg" class="alert-msg error">
-            <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
-        </article>
-    <?php endif; ?>
+    <nav class="db-tabs" id="db-tabs" role="tablist">
+        <?php foreach($tables as $table => $info): ?>
+            <button type="button" class="db-tab <?php echo $table == $first ? "active" : ""; ?>" data-table="<?php echo $table; ?>" role="tab">
+                <?php echo $info['label']; ?>
+                <span class="chip-count" data-count="<?php echo $table; ?>"><?php echo count($info['items']); ?></span>
+            </button>
+        <?php endforeach; ?>
+    </nav>
 
-    <article id="form">
-        <form id="form-items" action="<?php echo BASE_URL."/database/add"?>" method="POST">
-            <label class="label" for="table">Tabela</label>
-            <select class="input" id="table" name="table">
-                <option value="0" selected>Selecione uma opção</option>
-                <?php for($i = 0; $i < count(TABLES); $i++): ?>
-                    <option value="<?php echo TABLES[$i]; ?>"><?php echo TABLES_PT[$i]; ?></option>
-                <?php endfor; ?>
-            </select>
-            <label class="label" for="value">Valor</label>
-            <input class="input" type="text" id="value" name="value" minlength="4"/>
-            
-            <div class="flex justify add-button">
-                <input class="button" type="submit" value="Adicionar valor na tabela" />
-            </div>
-        </form>
-    </article>
+    <form class="db-add" id="db-add" autocomplete="off">
+        <input class="input" type="text" id="db-add-input" placeholder="Adicionar..." />
+        <button class="button button-primary" type="submit">Adicionar</button>
+    </form>
+    <div class="validate-message" id="db-message"></div>
 
-    <article id="data-tables">
-        
-        <?php foreach($items as $key => $item): ?>
-            <table>            
-                <caption>
-                    <?php 
-                        for($i = 0; $i < count(TABLES); $i++): 
-                            if($key == TABLES[$i]):
-                                echo TABLES_PT[$i];
-                            endif;
-                        endfor;
-                    ?>
-                </caption>
-                <thead>
-                    <tr>
-                      <th>Valor</th>
-                      <th>Ação</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php 
-                        for($i = 0; $i < count($item); $i++): 
-                            foreach($item[$i] as $value):
-                                if(!is_numeric($value)): 
-                    ?>
-                                    <tr>
-                                        <td><?php echo $value; ?></td>
-                                        <td><a href="<?php echo BASE_URL."/database/edit/".$key."/".$item[$i]["id"]; ?>"><button class="button">Editar</button></a><a href="#"><button class="button">Apagar</button></a></td>
-                                    </tr>
-                    <?php   
-                                endif;
-                            endforeach; 
-                        endfor; 
-                    ?>
-                </tbody>
-            </table>
-        <?php endforeach; ?>        
-    </article>
-</section>
+    <div class="db-toolbar">
+        <input class="input" type="search" id="db-search" placeholder="Buscar nesta lista" />
+        <span class="details-muted" id="db-summary"></span>
+    </div>
 
-<?php
+    <div class="db-list" id="db-list"></div>
+</article>
 
-    require_once("views/footer.php");
+<script>
+    // Dados de todas as tabelas: { Brand: { label, max, items: [{ id, value, used }] }, ... }
+    const DB_TABLES = <?php echo json_encode($tables, JSON_UNESCAPED_UNICODE); ?>;
+</script>
 
-?>
+<?php require("views/config/bottom.php"); ?>

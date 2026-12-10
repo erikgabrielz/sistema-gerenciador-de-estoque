@@ -1,13 +1,19 @@
 <?php
     require_once("views/header.php");
+    $c = $client[0];
+    $e = function($v){ return htmlspecialchars((string) $v); };
+    $phone = preg_replace("/\D/", "", $c['phone']);
+    if(strlen($phone) == 10 || strlen($phone) == 11) $phone = "55".$phone;
 ?>
 
-
-
 <section class="container">
-    <article class="title-container">
+    <article class="title-container client-title">
         <div class="flex justify center title">
-            <h1>Editar cliente</h1>
+            <div>
+                <h1>Editar cliente</h1>
+                <p class="subtitle-muted">Cliente desde <?php echo date("d/m/Y", strtotime($c['created_at'])); ?></p>
+            </div>
+            <a class="label-link" href="/clientes">&larr; Voltar para clientes</a>
         </div>
     </article>
 
@@ -21,55 +27,34 @@
         </article>
     <?php endif; ?>
 
-    <article id="config-form">
-        <form method="POST" id="form-clients" action="<?php echo BASE_URL; ?>/clientes/update/<?php echo $client[0]["id"]; ?>" valid="true">
-            
-            <label class="label" for="name">Nome completo do cliente</label>
-            <input class="input" type="text" name="name" id="name" autocomplete="off" value="<?php echo $client[0]['name']; ?>" required-input/>
-            <div class="validate-message" id="name-message"></div>
-
-            <label class="label" for="cpf">CPF/CPNJ</label>
-            <input class="input" type="text" name="cpf" id="cpf" autocomplete="off" value="<?php echo $client[0]['cpf']; ?>" required-input disabled/>
-            <div class="validate-message" id="cpf-message"></div>
-            
-            <label class="label" for="email">E-mail</label>
-            <input class="input" type="email" name="email" id="email" autocomplete="off" value="<?php echo $client[0]['email']; ?>"/>
-            <div class="validate-message" id="email-message"></div>
-
-            <label class="label" for="phone">Telefone de contato</label>
-            <input class="input" type="tel" name="phone" id="phone" autocomplete="off" value="<?php echo $client[0]['phone']; ?>" required-input/>
-            <div class="validate-message" id="phone-message"></div>
-
-            <div class="address">
-                <label class="label" for="cep">CEP</label>
-                <input class="input" type="text" name="cep" id="cep" oninput="validarCEP(this)" maxlength="9" autocomplete="off" value="<?php echo $client[0]['cep']; ?>" />
-
-                <label class="label" for="street">Rua</label>
-                <input class="input" type="text" name="street" id="street" autocomplete="off" value="<?php echo $client[0]['street']; ?>"/>
-
-                <label class="label" for="number">Número</label>
-                <input class="input" type="text" name="number" id="number" autocomplete="off" value="<?php echo $client[0]['number']; ?>"/>
-
-                <label class="label" for="district">Bairro</label>
-                <input class="input" type="text" name="district" id="district" autocomplete="off" value="<?php echo $client[0]['district']; ?>"/>
-
-                <label class="label" for="state">Estado</label>
-                <select class="input" name="uf" id="uf" onchange="getCities(event)">
-                    <option value="<?php echo $client[0]["uf"]; ?>"><?php echo $client[0]["uf"]; ?></option>
-                </select>
-
-                <label class="label" for="city">Município</label>
-                <select class="input" name="city" id="city">
-                    <option value="<?php echo $client[0]['city']; ?>"><?php echo $client[0]['city']; ?></option>
-                </select>
+    <div class="client-page">
+        <article class="settings-card client-summary">
+            <div class="avatar"><?php echo $e(mb_strtoupper(mb_substr(trim($c['name']), 0, 1))); ?></div>
+            <div class="client-summary-info">
+                <h2><?php echo $e($c['name']); ?></h2>
+                <p class="form-hint"><?php echo $e($c['phone']); ?></p>
             </div>
-            
-            <input class="button" type="submit" value="Atualizar cadastro" />
-        </form>
-    </article>
+            <div class="client-summary-stats">
+                <div><span>O.S</span><strong><?php echo $orders_count; ?></strong></div>
+                <div><span>Total gasto</span><strong>R$ <?php echo number_format($total_spent, 2, ",", "."); ?></strong></div>
+            </div>
+            <div class="client-summary-actions">
+                <button type="button" class="button button-secondary" onclick="openClientDetails(<?php echo (int) $c['id']; ?>)">Ver histórico</button>
+                <?php if($phone): ?>
+                    <a class="button button-whatsapp" href="https://wa.me/<?php echo $phone; ?>" target="_blank" rel="noopener">WhatsApp</a>
+                <?php endif; ?>
+            </div>
+        </article>
+
+        <?php
+            $action = BASE_URL."/clientes/update/".(int) $c['id'];
+            $current = $c;
+            $isEdit = true;
+            require_once("views/clients/form.php");
+        ?>
+    </div>
 </section>
 
 <?php
     require_once("views/footer.php");
 ?>
-

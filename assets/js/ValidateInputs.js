@@ -45,6 +45,11 @@ function validateField(input) {
 
         isValid = isCpf || isCnpj;
 
+        // CPF/CNPJ opcional: vazio é válido quando o campo não é obrigatório
+        if (cpf.value.trim() === "" && !cpf.hasAttribute("required-input")) {
+            isValid = true;
+        }
+
         let errorMessage = "CPF ou CNPJ inválido";
         if (!isValid) {
             errorMessage += " (ex: 123.456.789-00 ou 12.345.678/0001-95)";

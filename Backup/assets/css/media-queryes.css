@@ -1,0 +1,84 @@
+@media only screen and (max-width: 425px){
+    .finance-filter {
+        input{
+            width: 100% !important;
+        }
+        a{
+            max-width: 95% !important;
+        }
+    }
+}
+
+@media only screen and (max-width: 450px){
+    #orders-items{
+        .item{
+            justify-content: center;
+        }
+    }
+}
+
+@media only screen and (max-width: 600px){
+    .form-grid{
+        grid-template-columns: 1fr;
+    }
+
+    #orders-items .item-action{
+        justify-content: flex-start;
+        width: 100%;
+    }
+}
+
+/* No celular o menu mostra só os ícones (o nome aparece no title) */
+@media only screen and (max-width: 860px){
+    .nav-link span{
+        display: none;
+    }
+
+    .nav-link{
+        padding: 8px;
+    }
+}
+
+@media only screen and (max-width: 600px){
+    .parts-picker{
+        grid-template-columns: 1fr 80px;
+
+        .button{
+            grid-column: span 2;
+        }
+    }
+
+    .part-row{
+        grid-template-columns: 1fr 70px 40px;
+
+        .part-total{
+            display: none;
+        }
+    }
+
+    .profit-summary{
+        grid-template-columns: 1fr;
+    }
+}
+
+@media only screen and (max-width: 600px){
+    .extra-part{
+        grid-template-columns: 1fr 80px;
+
+        #extra-description, .button{
+            grid-column: span 2;
+        }
+    }
+}
+
+/* Celular: botões descem para baixo do texto, ocupando a largura */
+@media only screen and (max-width: 600px){
+    #orders-items .item{
+        flex-wrap: wrap;
+    }
+
+    #orders-items .item-action{
+        grid-template-columns: repeat(auto-fill, 44px);
+        width: 100%;
+    }
+}

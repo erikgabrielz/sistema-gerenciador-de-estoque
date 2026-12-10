@@ -6,7 +6,7 @@
     <article class="title-container">
         <div class="flex justify center title">
             <h1>Adicionar ao estoque</h1>
-            <a href="/database"><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/data-management.png" /></button></a>
+            <a href="/database" title="Gerenciar marcas, categorias, modelos..."><button class="button"><img class="icon" src="<?php echo BASE_URL; ?>/assets/media/data-management.png" /></button></a>
         </div>
     </article>
 
