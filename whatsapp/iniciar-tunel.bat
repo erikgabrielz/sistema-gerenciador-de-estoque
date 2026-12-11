@@ -29,7 +29,22 @@ echo.
 
 :inicio
 ngrok http 3333
+set "NGROK_EXIT=%ERRORLEVEL%"
 echo.
+if not "%NGROK_EXIT%"=="0" goto erro
 echo O tunel parou. Reiniciando em 5 segundos... (feche esta janela para encerrar)
 timeout /t 5 >nul
 goto inicio
+
+:erro
+echo O ngrok encerrou com erro (codigo %NGROK_EXIT%).
+echo.
+echo Se apareceu ERR_NGROK_4018, falta autenticar o ngrok:
+echo  1. Crie ou acesse sua conta em https://dashboard.ngrok.com/
+echo  2. Copie o authtoken em https://dashboard.ngrok.com/get-started/your-authtoken
+echo  3. No Prompt de Comando, execute: ngrok config add-authtoken SEU_TOKEN_DO_NGROK
+echo  4. Execute este arquivo novamente.
+echo.
+echo Nao use o token do WhatsApp como authtoken do ngrok e nao compartilhe nenhum deles.
+pause
+exit /b %NGROK_EXIT%

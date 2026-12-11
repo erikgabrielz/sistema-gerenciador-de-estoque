@@ -1,18 +1,32 @@
+async function readStockResponse(response) {
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error(`Resposta inválida do servidor (HTTP ${response.status}).`);
+    }
+
+    if (!response.ok) {
+        throw new Error(data?.message || `Erro HTTP ${response.status}.`);
+    }
+
+    return data;
+}
+
 // Lista do estoque: indicadores, filtros e cards compactos
 if (document.getElementById("stock-filter")) {
     fetch(`${BASE_URL}/home/getStock`, {
         headers: {
             'Accept': 'application/json',
-            'Content-Type': 'text/html; charset=utf8',
+            'X-Requested-With': 'XMLHttpRequest',
         }
     })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error(`Erro: ${response.status}`);
-        }
-        return response.json();
-    })
+    .then(readStockResponse)
     .then(data => {
+        if (!Array.isArray(data) && data?.status != 204) {
+            throw new Error(data?.message || "Formato de resposta inesperado.");
+        }
+
         const items = document.querySelector("#home-items");
         const searchInput = document.querySelector("#search");
         const filterButtons = document.querySelectorAll("#stock-filter .chip");
@@ -159,10 +173,86 @@ if (document.getElementById("stock-filter")) {
             items.innerHTML = `
                 <div class="empty-state">
                     <strong>Não foi possível carregar o estoque.</strong>
-                    <span>Verifique se o MySQL está ligado no XAMPP e recarregue a página.</span>
+                    <span id="stock-load-error"></span>
                     <a class="button button-secondary button-text" href="">Tentar de novo</a>
                 </div>`;
+            const detail = items.querySelector("#stock-load-error");
+            if (detail) {
+                detail.textContent = error instanceof Error ? `Detalhe: ${error.message}` : "O servidor retornou uma falha inesperada.";
+            }
         }
+    });
+}
+
+if (document.getElementById("partner-stock-section")) {
+    const section = document.getElementById("partner-stock-section");
+    const container = document.getElementById("partner-stock-items");
+
+    fetch(`${BASE_URL}/home/getPartnerStock`, {
+        headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        }
+    })
+    .then(readStockResponse)
+    .then(data => {
+        if (!Array.isArray(data?.partners)) {
+            throw new Error(data?.message || "Formato de resposta inesperado.");
+        }
+
+        if (data.partners.length === 0) {
+            section.hidden = true;
+            return;
+        }
+
+        const { escape, money } = modalUtils;
+        container.innerHTML = data.partners.map(partner => {
+            const items = Array.isArray(partner.items) ? partner.items : [];
+            const itemCards = items.map(item => {
+                const tags = [item.brand, item.type, item.extra]
+                    .filter(value => value && !/^n.{1,3}o se aplica$/i.test(String(value).trim()))
+                    .map(value => `<span class="tag">${escape(value)}</span>`)
+                    .join("");
+                const quantity = item.quantity === null || item.quantity === ""
+                    ? "Disponível"
+                    : `${Number(item.quantity)} un.`;
+                const price = item.sale_price === null || item.sale_price === ""
+                    ? "Preço não compartilhado"
+                    : money(item.sale_price);
+
+                return `
+                    <div class="stock-card partner-stock-card">
+                        <div class="stock-info">
+                            <h3>${escape(`${item.category || ""} ${item.product || ""}`.trim())}</h3>
+                            <p class="order-tags">${tags}</p>
+                            <small class="partner-stock-branch">Filial: ${escape(item.branch_name || "Matriz")}</small>
+                        </div>
+                        <div class="stock-numbers">
+                            <span class="stock-qty">${quantity}</span>
+                            <strong>${price}</strong>
+                        </div>
+                    </div>`;
+            }).join("");
+
+            return `
+                <div class="partner-stock-group">
+                    <div class="partner-stock-heading">
+                        <h3>${escape(partner.store_name || "Parceiro")}</h3>
+                        <p>Somente consulta${partner.note ? ` · ${escape(partner.note)}` : ""}</p>
+                    </div>
+                    ${itemCards
+                        ? `<div class="stock-list partner-stock-list">${itemCards}</div>`
+                        : `<p class="empty">Nenhuma peça disponível no momento.</p>`}
+                </div>`;
+        }).join("");
+    })
+    .catch(error => {
+        console.error("Erro ao carregar o estoque dos parceiros:", error);
+        const message = document.createElement("p");
+        message.className = "empty partner-stock-error";
+        message.textContent = `Não foi possível carregar o estoque dos parceiros. ${error instanceof Error ? error.message : ""}`;
+        container.innerHTML = "";
+        container.appendChild(message);
     });
 }
 

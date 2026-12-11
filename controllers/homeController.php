@@ -20,6 +20,8 @@
         }
 
         public function getStock(){
+            header("Content-Type: application/json; charset=utf-8");
+
             $return = [
                 "status" => 204,
                 "data" => "Nenhum produto encontrado!"
@@ -40,6 +42,44 @@
             }
 
             echo json_encode($return);
+        }
+
+        public function getPartnerStock(){
+            header("Content-Type: application/json; charset=utf-8");
+            header("Cache-Control: no-store, private");
+
+            if(!$this->validLogin()){
+                http_response_code(401);
+                echo json_encode(["message" => "Sua sessão expirou. Entre novamente."]);
+                exit();
+            }
+
+            Module::require("estoque");
+
+            $model = new Partnership();
+            $partners = [];
+            foreach($model->received((int) $_SESSION['id']) as $partnership){
+                $items = array_map(function($item){
+                    return [
+                        "category" => $item['category'],
+                        "product" => $item['product'],
+                        "brand" => $item['brand'],
+                        "type" => $item['type'],
+                        "extra" => $item['extra'],
+                        "quantity" => $item['quantity'],
+                        "sale_price" => $item['sale_price'],
+                        "branch_name" => $item['branch_name']
+                    ];
+                }, $model->stock($partnership));
+
+                $partners[] = [
+                    "store_name" => $partnership['store_name'] ?: "Empresa #".$partnership['owner_store'],
+                    "note" => $partnership['note'],
+                    "items" => $items
+                ];
+            }
+
+            echo json_encode(["partners" => $partners]);
         }
 
         public function add(){

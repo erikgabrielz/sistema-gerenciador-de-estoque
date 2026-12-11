@@ -62,6 +62,14 @@
             </div>
         </div>
     </article>
+
+    <?php if($logged && $partnersCount > 0): ?>
+        <article class="partner-stock-section" id="partner-stock-section">
+            <h2>Estoque dos parceiros</h2>
+            <p class="subtitle-muted">Somente consulta. Esses itens não entram nas contagens nem podem ser vendidos ou alterados nesta tela.</p>
+            <div id="partner-stock-items"><p class="empty">Carregando estoques dos parceiros...</p></div>
+        </article>
+    <?php endif; ?>
 </section>
 
 <script>

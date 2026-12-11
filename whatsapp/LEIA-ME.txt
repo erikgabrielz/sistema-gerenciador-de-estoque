@@ -15,6 +15,10 @@ do sistema NÃO precisa ter Node.js.
 Se o sistema está numa hospedagem (ProFreeHost, etc.):
 3. Crie uma conta grátis em https://ngrok.com, instale o ngrok e rode uma vez
    "ngrok config add-authtoken SEU_TOKEN".
+   Se aparecer ERR_NGROK_4018, gere ou copie um authtoken válido em
+   https://dashboard.ngrok.com/get-started/your-authtoken e execute o comando acima
+   no Prompt de Comando. Depois, abra iniciar-tunel.bat novamente. O token do WhatsApp
+   não substitui o authtoken do ngrok; não compartilhe nenhum dos dois.
 4. Dê dois cliques em iniciar-tunel.bat. Ele mostra um endereço fixo
    (https://...ngrok-free.dev).
 5. No sistema, entre como administrador em Configurações > WhatsApp > Servidor do
