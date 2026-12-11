@@ -63,7 +63,9 @@ if (typeof DB_TABLES !== "undefined") {
         }
 
         list.innerHTML = items.map(item => {
-            const actions = item.global && !DB_IS_ADMIN ? `
+            // Técnico: só consulta e cadastra; renomear/ocultar/apagar é para dono e gerente
+            const actions = !CAN.cadastros ? (item.global ? `
+                    <button type="button" class="icon-button" data-action="suggest" title="Sugerir correção ao administrador" aria-label="Sugerir correção">${icon(ICON.flag)}</button>` : "") : item.global && !DB_IS_ADMIN ? `
                     <button type="button" class="icon-button" data-action="suggest" title="Sugerir correção ao administrador" aria-label="Sugerir correção">${icon(ICON.flag)}</button>
                     <button type="button" class="icon-button" data-action="${item.hidden ? "show" : "hide"}" title="${item.hidden ? "Mostrar de novo nas listas" : "Ocultar da minha loja (não uso)"}" aria-label="${item.hidden ? "Mostrar" : "Ocultar"}">${icon(item.hidden ? ICON.show : ICON.hide)}</button>` : `
                     <button type="button" class="icon-button" data-action="edit" title="Renomear" aria-label="Renomear">${icon(ICON.edit)}</button>

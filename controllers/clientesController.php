@@ -232,6 +232,8 @@
                 exit(); 
             }
 
+            Access::require("clientes_apagar", "/clientes");
+
             $_SESSION['message'] = [
                 "status" => "error",
                 "text" => "Operação não realizada. Tente novamente!"
@@ -247,9 +249,11 @@
                 }
 
                 $client = new Client();
+                $old = $client->getClient((int) $id, $_SESSION['id']);
                 $return = $client->delete($id);
 
                 if($return){
+                    Audit::log("cliente_apagado", (int) $id, !empty($old) ? $old[0]['name'] : "");
                     $_SESSION['message'] = [
                         "status" => "success",
                         "text" => "Operação realizada com sucesso!"

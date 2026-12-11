@@ -7,10 +7,10 @@
             }
 
             $user = new User();
-            $data['user'] = $user->getById($_SESSION['id']);
+            $data['user'] = $user->getById(Access::userId());
 
             $session = new Session();
-            $data['sessions'] = $session->getByUser($_SESSION['id']);
+            $data['sessions'] = $session->getByUser(Access::userId());
 
             $data['title'] = "Configurações - ".APP_NAME;
             $this->loadView("config/config_account", $data);
@@ -52,11 +52,11 @@
             $user = new User();
             
             if(!empty($email)){
-                $return = $user->updateEmail($_SESSION['id'], $email);
+                $return = $user->updateEmail(Access::userId(), $email);
             }
 
             if(!empty($password)){
-                $return = $user->updatePassword($_SESSION['id'], $password);
+                $return = $user->updatePassword(Access::userId(), $password);
             }
 
             if($return){
@@ -76,6 +76,8 @@
                 exit(); 
             }
 
+            Access::require("config_loja", "/configuracoes");
+
             $setting = new Setting();
             $data['store'] = $setting->getAll($_SESSION['id']);
             $data['title'] = "Dados da loja - ".APP_NAME;
@@ -87,6 +89,8 @@
                 header("Location: /login");
                 exit(); 
             }
+
+            Access::require("config_loja", "/configuracoes");
 
             $_SESSION['message'] = [
                 "status" => "error",
@@ -139,6 +143,7 @@
             }
 
             $setting = new Setting();
+            Audit::log("config_salva", null, "Dados da loja");
             if($setting->save($_SESSION['id'], $values)){
                 $_SESSION['message'] = [
                     "status" => "success",
@@ -165,8 +170,8 @@
             }
 
             $user = new User();
-            $user->updateName($_SESSION['id'], mb_substr($name, 0, 50));
-            $user->updateEmail($_SESSION['id'], $email);
+            $user->updateName(Access::userId(), mb_substr($name, 0, 50));
+            $user->updateEmail(Access::userId(), $email);
 
             $this->flash("success", "Dados da conta atualizados!", "/configuracoes");
         }
@@ -182,7 +187,7 @@
             $confirm = isset($_POST['confirm-password']) ? $_POST['confirm-password'] : "";
 
             $user = new User();
-            $data = $user->getById($_SESSION['id']);
+            $data = $user->getById(Access::userId());
 
             if(empty($data) || !(password_verify($current, $data['password']) || password_verify(addslashes($current), $data['password']))){
                 $this->flash("error", "A senha atual está incorreta.", "/configuracoes");
@@ -197,11 +202,11 @@
                 $this->flash("error", "As senhas não conferem.", "/configuracoes");
             }
 
-            $user->updatePassword($_SESSION['id'], password_hash($password, PASSWORD_DEFAULT));
+            $user->updatePassword(Access::userId(), password_hash($password, PASSWORD_DEFAULT));
 
             // Por segurança, desconecta os outros aparelhos
             $session = new Session();
-            $session->deleteOthers($_SESSION['id'], $_COOKIE['token']);
+            $session->deleteOthers(Access::userId(), $_COOKIE['token']);
 
             $this->flash("success", "Senha alterada! Os outros aparelhos conectados foram desconectados.", "/configuracoes");
         }
@@ -213,7 +218,7 @@
             }
 
             $session = new Session();
-            $total = $session->deleteOthers($_SESSION['id'], $_COOKIE['token']);
+            $total = $session->deleteOthers(Access::userId(), $_COOKIE['token']);
 
             $this->flash("success", $total > 0 ? $total." sessão(ões) encerrada(s)." : "Não havia outras sessões abertas.", "/configuracoes");
         }
@@ -224,8 +229,14 @@
         public function mensagens(){ $this->section("mensagens", "config/config_messages", "Mensagens do WhatsApp"); }
         public function impressao(){ $this->section("impressao", "config/config_print", "Impressão"); }
         public function estoque(){ $this->section("estoque", "config/config_stock", "Estoque e cadastros"); }
+        public function pagamentos(){ $this->section("pagamentos", "config/config_payments", "Pagamentos e taxas"); }
 
         public function modulos(){
+            // Substituída pela gestão de módulos por empresa no painel do administrador
+            $_SESSION['message'] = ["status" => "success", "text" => "Os módulos (inclusive o app de remoção de vírus) agora são ativados por empresa em Administração > Lojas."];
+            header("Location: /admin");
+            exit();
+
             if(!$this->validLogin()){
                 header("Location: /login");
                 exit();
@@ -248,6 +259,9 @@
         }
 
         public function salvarModuloAndroid(){
+            header("Location: /admin");
+            exit();
+
             if(!$this->validLogin()){
                 header("Location: /login");
                 exit();
@@ -305,7 +319,300 @@
             );
         }
 
+        // ---------- Equipe (só o dono) ----------
+
+        public function equipe(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            Access::require("equipe", "/configuracoes");
+
+            $user = new User();
+            $data['members'] = $user->members($_SESSION['id']);
+            $data['csrfToken'] = $this->teamToken();
+            $branchModel = new Branch();
+            $data['branches'] = $branchModel->forStore($_SESSION['id'], true);
+            $data['memberBranches'] = [];
+            foreach($data['members'] as $m){
+                $data['memberBranches'][(int) $m['id']] = $branchModel->userBranches($m['id']);
+            }
+            $data['access'] = isset($_SESSION['team_access']) ? $_SESSION['team_access'] : null;
+            unset($_SESSION['team_access']);
+            $data['title'] = "Equipe - ".APP_NAME;
+            $this->loadView("config/config_team", $data);
+        }
+
+        public function equipeAdicionar(){
+            $this->teamGuard();
+
+            $name = trim(preg_replace("/\s+/", " ", isset($_POST['name']) ? $_POST['name'] : ""));
+            $login = strtolower(trim(isset($_POST['user']) ? $_POST['user'] : ""));
+            $email = strtolower(trim(isset($_POST['email']) ? $_POST['email'] : ""));
+            $role = isset($_POST['role']) ? $_POST['role'] : "";
+            $password = isset($_POST['password']) ? (string) $_POST['password'] : "";
+
+            if(mb_strlen($name) < 2 || mb_strlen($name) > 50){
+                $this->flash("error", "Informe o nome do funcionário (2 a 50 letras).", "/configuracoes/equipe");
+            }
+
+            if(!preg_match("/^[a-z0-9._-]{3,30}$/", $login)){
+                $this->flash("error", "Usuário de acesso inválido: use de 3 a 30 letras, números, ponto, hífen ou _ (sem espaços).", "/configuracoes/equipe");
+            }
+
+            if(!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100){
+                $this->flash("error", "Informe um e-mail válido. Ele serve para o funcionário recuperar a senha.", "/configuracoes/equipe");
+            }
+
+            if(!in_array($role, ["gerente", "tecnico"])){
+                $this->flash("error", "Escolha o perfil: gerente ou técnico.", "/configuracoes/equipe");
+            }
+
+            $userModel = new User();
+            $taken = $userModel->loginTaken($login, $email);
+            if($taken){
+                $this->flash("error", $taken['user'] === $login ? "Esse usuário de acesso já existe. Escolha outro." : "Esse e-mail já está em uso por outra conta.", "/configuracoes/equipe");
+            }
+
+            // Senha em branco: o sistema gera uma provisória
+            $generated = $password === "";
+            if($generated){
+                $password = $this->temporaryPassword();
+            }
+
+            $problem = User::passwordProblem($password);
+            if($problem){
+                $this->flash("error", $problem, "/configuracoes/equipe");
+            }
+
+            $id = $userModel->addMember($_SESSION['id'], $name, $login, $email, $role, $password);
+            if(!$id){
+                $this->flash("error", "Não foi possível cadastrar. Tente novamente.", "/configuracoes/equipe");
+            }
+
+            Audit::log("equipe", $id, "Adicionou ".$name." (".Access::ROLES[$role].")");
+
+            // Mostrado uma vez só, num quadro que não some sozinho
+            $_SESSION['team_access'] = ["name" => $name, "user" => $login, "password" => $generated ? $password : "", "new" => true];
+            $this->flash("success", htmlspecialchars($name)." foi adicionado(a) como ".Access::ROLES[$role].".", "/configuracoes/equipe");
+        }
+
+        // Muda o perfil ou ativa/desativa um funcionário
+        public function equipeSalvar($id = ""){
+            $this->teamGuard();
+
+            $userModel = new User();
+            $member = $userModel->member($_SESSION['id'], (int) $id);
+            if(!$member){
+                $this->flash("error", "Funcionário não encontrado.", "/configuracoes/equipe");
+            }
+
+            $changes = [];
+            $values = [];
+
+            if(isset($_POST['role']) && in_array($_POST['role'], ["gerente", "tecnico"]) && $_POST['role'] !== $member['role']){
+                $values['role'] = $_POST['role'];
+                $changes[] = "perfil ".Access::ROLES[$member['role']]." → ".Access::ROLES[$_POST['role']];
+            }
+
+            if(isset($_POST['status']) && in_array($_POST['status'], ["0", "1"], true) && (int) $_POST['status'] !== (int) $member['status']){
+                $values['status'] = (int) $_POST['status'];
+                $changes[] = $values['status'] ? "reativado" : "desativado";
+            }
+
+            if(empty($values)){
+                $this->flash("success", "Nada mudou.", "/configuracoes/equipe");
+            }
+
+            $userModel->updateMember($_SESSION['id'], $member['id'], $values);
+
+            // Desativado ou com perfil novo: derruba as sessões abertas (entra de novo com as permissões novas)
+            (new Session())->deleteByUser($member['id']);
+
+            Audit::log("equipe", $member['id'], $member['name'].": ".implode(", ", $changes));
+            $this->flash("success", $member['name'].": ".implode(", ", $changes).".", "/configuracoes/equipe");
+        }
+
+        // Em quais filiais o funcionário trabalha (nenhuma marcada = todas)
+        public function equipeFiliais($id = ""){
+            $this->teamGuard();
+            $member = (new User())->member($_SESSION['id'], (int) $id);
+            if(!$member){
+                $this->flash("error", "Funcionário não encontrado.", "/configuracoes/equipe");
+            }
+            $valid = array_map(function($b){ return (int) $b['id']; }, (new Branch())->forStore($_SESSION['id'], true));
+            $chosen = array_values(array_intersect($valid, array_map("intval", (array) ($_POST['branches'] ?? []))));
+            if(!empty($_POST['all']) || count($chosen) === count($valid)){
+                $chosen = [];
+            }
+            (new Branch())->setUserBranches($member['id'], $chosen);
+            (new Session())->deleteByUser($member['id']);
+            $names = array_map(function($b){ return Branch::name($b); }, $chosen);
+            Audit::log("equipe", $member['id'], $member['name'].": filiais = ".(empty($chosen) ? "todas" : implode(", ", $names)));
+            $this->flash("success", $member['name'].": ".(empty($chosen) ? "acesso a todas as filiais." : "acesso a ".implode(", ", $names).".")." Ele(a) precisa entrar de novo.", "/configuracoes/equipe");
+        }
+
+        // Gera uma senha provisória nova para o funcionário (esqueceu e não tem e-mail, por exemplo)
+        public function equipeSenha($id = ""){
+            $this->teamGuard();
+
+            $userModel = new User();
+            $member = $userModel->member($_SESSION['id'], (int) $id);
+            if(!$member){
+                $this->flash("error", "Funcionário não encontrado.", "/configuracoes/equipe");
+            }
+
+            $password = $this->temporaryPassword();
+            $userModel->updatePassword($member['id'], password_hash($password, PASSWORD_DEFAULT));
+            (new Session())->deleteByUser($member['id']);
+
+            Audit::log("equipe", $member['id'], $member['name'].": senha redefinida pelo dono");
+            $_SESSION['team_access'] = ["name" => $member['name'], "user" => $member['user'], "password" => $password, "new" => false];
+            $this->flash("success", "Senha de ".htmlspecialchars($member['name'])." redefinida. As sessões abertas dele(a) foram encerradas.", "/configuracoes/equipe");
+        }
+
+        // ---------- Plano e módulos (assinatura da loja) ----------
+
+        public function plano(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            Access::require("plano", "/configuracoes");
+
+            $sub = new Subscription();
+            $data['modules'] = $sub->storeModules($_SESSION['id']);
+            foreach($data['modules'] as $key => &$module){
+                $module['quote_total'] = array_sum(array_column($sub->quote($_SESSION['id'], $key), "amount"));
+            }
+            unset($module);
+            $data['invoices'] = $sub->invoices($_SESSION['id']);
+            $data['overdue'] = $sub->overdue($_SESSION['id']);
+            $data['isAdmin'] = Subscription::isAdminStore($_SESSION['id']);
+            $data['pay'] = ["pix" => Setting::get("saas_pix_key", 0), "instructions" => Setting::get("saas_pay_instructions", 0), "whatsapp" => Setting::get("saas_whatsapp", 0)];
+            $data['csrfToken'] = $this->teamToken();
+            $data['title'] = "Plano e módulos - ".APP_NAME;
+            $this->loadView("config/config_plan", $data);
+        }
+
+        // A loja pede o módulo; o administrador libera depois de receber o pagamento
+        public function solicitarModulo($key = ""){
+            $this->planGuard();
+            $sub = new Subscription();
+            $module = $sub->module($key);
+            if(!$module || !(int) $module['active']){
+                $this->flash("error", "Módulo não disponível.", "/configuracoes/plano");
+            }
+
+            $result = $sub->request($_SESSION['id'], $key);
+            if(!$result){
+                $this->flash("error", "Este módulo já está ativo ou já foi solicitado.", "/configuracoes/plano");
+            }
+
+            $this->flash("success", "Pedido do módulo ".htmlspecialchars($module['name'])." enviado".($result['total'] > 0 ? ". Valor: R$ ".number_format($result['total'], 2, ",", ".").". Faça o pagamento e envie o comprovante: o módulo é liberado assim que o pagamento for confirmado." : ". Ele será liberado em breve."), "/configuracoes/plano");
+        }
+
+        public function cancelarSolicitacao($key = ""){
+            $this->planGuard();
+            $sub = new Subscription();
+            if(!$sub->cancelRequest($_SESSION['id'], $key)){
+                $this->flash("error", "Não há pedido em aberto para este módulo.", "/configuracoes/plano");
+            }
+            $this->flash("success", "Pedido cancelado.", "/configuracoes/plano");
+        }
+
+        public function cancelarModulo($key = ""){
+            $this->planGuard();
+            $sub = new Subscription();
+            $modules = $sub->storeModules($_SESSION['id']);
+            if(!isset($modules[$key]) || $modules[$key]['status'] !== "active"){
+                $this->flash("error", "Este módulo não está ativo.", "/configuracoes/plano");
+            }
+            $sub->setStatus($_SESSION['id'], $key, "canceled");
+            Audit::log("config_salva", null, "Cancelou o módulo ".$modules[$key]['name']);
+            $this->flash("success", "Módulo ".htmlspecialchars($modules[$key]['name'])." cancelado. Ele para de ser cobrado nas próximas faturas e os dados continuam guardados.", "/configuracoes/plano");
+        }
+
+        private function planGuard(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            Access::require("plano", "/configuracoes");
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || !isset($_POST['csrf_token']) || !is_string($_POST['csrf_token'])
+                || empty($_SESSION['team_csrf']) || !hash_equals($_SESSION['team_csrf'], $_POST['csrf_token'])){
+                $this->flash("error", "O formulário expirou. Tente de novo.", "/configuracoes/plano");
+            }
+        }
+
+        // ---------- Registro de atividades ----------
+
+        public function atividades(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            Access::require("atividades", "/configuracoes");
+
+            $filters = [
+                "user" => isset($_GET['pessoa']) ? (int) $_GET['pessoa'] : 0,
+                "action" => isset($_GET['acao']) ? (string) $_GET['acao'] : "",
+                "start" => isset($_GET['inicio']) && preg_match("/^\d{4}-\d{2}-\d{2}$/", $_GET['inicio']) ? $_GET['inicio'] : date("Y-m-d", strtotime("-30 days")),
+                "end" => isset($_GET['fim']) && preg_match("/^\d{4}-\d{2}-\d{2}$/", $_GET['fim']) ? $_GET['fim'] : date("Y-m-d")
+            ];
+
+            $audit = new Audit();
+            $data['filters'] = $filters;
+            $data['activities'] = $audit->list($_SESSION['id'], $filters);
+            $data['members'] = (new User())->members($_SESSION['id']);
+            $data['title'] = "Atividades - ".APP_NAME;
+            $this->loadView("config/config_activity", $data);
+        }
+
+        private function teamToken(){
+            if(empty($_SESSION['team_csrf'])){
+                $_SESSION['team_csrf'] = bin2hex(random_bytes(32));
+            }
+
+            return $_SESSION['team_csrf'];
+        }
+
+        // Login + dono + POST com token válido
+        private function teamGuard(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            Access::require("equipe", "/configuracoes");
+
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || !isset($_POST['csrf_token']) || !is_string($_POST['csrf_token'])
+                || empty($_SESSION['team_csrf']) || !hash_equals($_SESSION['team_csrf'], $_POST['csrf_token'])){
+                $this->flash("error", "Sessão do formulário expirou. Tente de novo.", "/configuracoes/equipe");
+            }
+        }
+
+        // 10 caracteres sem letras/números parecidos, sempre com letra e número
+        private function temporaryPassword(){
+            $letters = "abcdefghjkmnpqrstuvwxyz";
+            $digits = "23456789";
+            $all = $letters.$digits;
+
+            $password = $letters[random_int(0, strlen($letters) - 1)].$digits[random_int(0, strlen($digits) - 1)];
+            for($i = 0; $i < 8; $i++){
+                $password .= $all[random_int(0, strlen($all) - 1)];
+            }
+
+            return str_shuffle($password);
+        }
+
         private function section($name, $view, $title){
+            if($this->validLogin()){
+                Access::require($name == "email" ? "config_integracoes" : "config_loja", "/configuracoes");
+            }
+
             if(!$this->validLogin()){
                 header("Location: /login");
                 exit();
@@ -323,6 +630,8 @@
                 header("Location: /login");
                 exit();
             }
+
+            Access::require("config_loja", "/configuracoes");
 
             $sections = [
                 "os" => [
@@ -344,6 +653,12 @@
                     "text" => [],
                     "number" => ["low_stock_limit" => [0, 100]],
                     "toggle" => []
+                ],
+                "pagamentos" => [
+                    "text" => ["pos_receipt_footer"],
+                    "number" => [],
+                    "decimal" => ["fee_pix" => [0, 20], "fee_debito" => [0, 20], "fee_credito" => [0, 30], "fee_credito_parcelado" => [0, 40]],
+                    "toggle" => ["require_cash_open"]
                 ]
             ];
 
@@ -373,6 +688,12 @@
                     $values[$field] = isset($_POST[$field]) ? "1" : "0";
                 }
 
+                // Percentuais com vírgula: "3,49" => "3.49"
+                foreach(isset($sections[$section]['decimal']) ? $sections[$section]['decimal'] : [] as $field => $range){
+                    $number = isset($_POST[$field]) ? (float) str_replace(",", ".", preg_replace("/[^0-9,.]/", "", $_POST[$field])) : 0;
+                    $values[$field] = number_format(max($range[0], min($range[1], $number)), 2, ".", "");
+                }
+
                 if($section == "os"){
                     $values['checklist_items'] = $this->checklistFromForm();
                 }
@@ -380,6 +701,7 @@
 
             $setting = new Setting();
             $setting->save($_SESSION['id'], $values);
+            Audit::log("config_salva", null, ["os" => "Ordens de serviço", "mensagens" => "Mensagens do WhatsApp", "impressao" => "Impressão", "estoque" => "Estoque", "pagamentos" => "Pagamentos e taxas"][$section] ?? $section);
 
             $this->flash("success", isset($_POST['restore']) ? "Textos restaurados para o padrão." : "Configurações salvas!", "/configuracoes/".$section);
         }
@@ -424,6 +746,8 @@
                 exit();
             }
 
+            Access::require("backup", "/configuracoes");
+
             $backup = new Backup();
             $data['summary'] = $_SESSION['level'] == 1 ? $backup->summary() : [];
             $data['title'] = "Backup - ".APP_NAME;
@@ -440,6 +764,7 @@
                 $this->flash("error", "Somente o administrador pode baixar o backup.", "/configuracoes/backup");
             }
 
+            Audit::log("backup_completo");
             $backup = new Backup();
             $sql = $backup->dump();
 
@@ -457,6 +782,9 @@
                 exit();
             }
 
+            Access::require("backup", "/configuracoes");
+
+            Audit::log("dados_exportados");
             $backup = new Backup();
             $json = json_encode($backup->exportStore($_SESSION['id']), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -467,6 +795,115 @@
             exit();
         }
 
+        // ---------- Restaurar o arquivo .json da loja ----------
+
+        // Passo 1: recebe o arquivo, confere e mostra o que vai voltar
+        public function restaurarDados(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            Access::require("backup", "/configuracoes");
+
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || empty($_FILES['arquivo']) || $_FILES['arquivo']['error'] !== UPLOAD_ERR_OK){
+                $error = isset($_FILES['arquivo']['error']) && in_array($_FILES['arquivo']['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE]) ? "O arquivo é maior que o limite de envio do servidor (upload_max_filesize no php.ini)." : "Escolha o arquivo .json do backup.";
+                $this->flash("error", $error, "/configuracoes/backup");
+            }
+
+            $json = file_get_contents($_FILES['arquivo']['tmp_name']);
+
+            try{
+                $info = Restore::inspect($json);
+            }catch(Throwable $e){
+                $this->flash("error", $e->getMessage(), "/configuracoes/backup");
+            }
+
+            // Guarda o arquivo fora do site até a confirmação
+            $dir = Backup::dir();
+            if(!is_dir($dir)){
+                @mkdir($dir, 0700, true);
+            }
+            $this->clearPendingRestore();
+            $file = $dir.DIRECTORY_SEPARATOR."restaurar-".bin2hex(random_bytes(12)).".json";
+            if(file_put_contents($file, $json) === false){
+                $this->flash("error", "Não foi possível gravar o arquivo na pasta ".$dir.".", "/configuracoes/backup");
+            }
+
+            $_SESSION['restore_file'] = $file;
+            $_SESSION['restore_csrf'] = bin2hex(random_bytes(16));
+
+            unset($info['data']);
+            $data = $info;
+            $data['csrf'] = $_SESSION['restore_csrf'];
+            $data['other_store'] = $info['loja_id'] && $info['loja_id'] != $_SESSION['id'];
+            $data['title'] = "Restaurar backup - ".APP_NAME;
+            $this->loadView("config/config_restore", $data);
+        }
+
+        // Passo 2: confirma com a senha e restaura
+        public function confirmarRestauracao(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            Access::require("backup", "/configuracoes");
+
+            $file = isset($_SESSION['restore_file']) ? $_SESSION['restore_file'] : "";
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || $file === "" || !is_file($file)
+                || empty($_POST['csrf']) || empty($_SESSION['restore_csrf']) || !hash_equals($_SESSION['restore_csrf'], (string) $_POST['csrf'])){
+                $this->flash("error", "Envie o arquivo de novo para restaurar.", "/configuracoes/backup");
+            }
+
+            if(trim(isset($_POST['confirmacao']) ? $_POST['confirmacao'] : "") !== "RESTAURAR"){
+                $this->flash("error", "Digite RESTAURAR para confirmar. Nada foi alterado.", "/configuracoes/backup");
+            }
+
+            $restore = new Restore();
+            if(!$restore->passwordOk($_SESSION['user_id'], isset($_POST['senha']) ? (string) $_POST['senha'] : "")){
+                $this->clearPendingRestore();
+                $this->flash("error", "Senha incorreta. Nada foi alterado.", "/configuracoes/backup");
+            }
+
+            @set_time_limit(300);
+            $info = Restore::inspect(file_get_contents($file));
+            $this->clearPendingRestore();
+
+            // Cópia dos dados atuais antes de substituir (fica na pasta de backups, fora do site)
+            $backup = new Backup();
+            $safety = Backup::dir().DIRECTORY_SEPARATOR."antes-da-restauracao-loja".(int) $_SESSION['id']."-".date("Y-m-d-His").".json";
+            if(file_put_contents($safety, json_encode($backup->exportStore($_SESSION['id']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false){
+                $this->flash("error", "Não foi possível salvar a cópia dos dados atuais antes de restaurar. Nada foi alterado.", "/configuracoes/backup");
+            }
+
+            try{
+                $result = $restore->run($info['data'], $_SESSION['id']);
+            }catch(Throwable $e){
+                error_log("Restaurar backup: ".$e->getMessage());
+                $this->flash("error", "A restauração falhou e nada foi alterado. Detalhe: ".$e->getMessage(), "/configuracoes/backup");
+            }
+
+            $parts = [];
+            foreach($result['counts'] as $label => $total){
+                $parts[] = $total." ".mb_strtolower($label);
+            }
+            Audit::log("backup_restaurado", null, "Arquivo de ".$info['gerado_em'].": ".implode(", ", $parts));
+
+            $text = "Backup restaurado: ".implode(", ", array_slice($parts, 0, 6)).". Os dados de antes foram salvos em ".basename($safety).".";
+            if($result['warnings']){
+                $text .= " Atenção: ".implode(" ", $result['warnings']);
+            }
+            $this->flash("success", $text, "/configuracoes/backup");
+        }
+
+        private function clearPendingRestore(){
+            if(!empty($_SESSION['restore_file']) && is_file($_SESSION['restore_file'])){
+                @unlink($_SESSION['restore_file']);
+            }
+            unset($_SESSION['restore_file'], $_SESSION['restore_csrf']);
+        }
+
         // ---------- WhatsApp ----------
 
         public function whatsapp(){
@@ -474,6 +911,10 @@
                 header("Location: /login");
                 exit();
             }
+
+            Module::require("whatsapp");
+
+            Access::require("config_integracoes", "/configuracoes");
 
             $setting = new Setting();
             $whatsapp = new WhatsApp();
@@ -494,6 +935,8 @@
                 echo json_encode(["ok" => false, "offline" => true]);
                 exit();
             }
+
+            Module::require("whatsapp");
 
             $status = WhatsApp::status($_SESSION['id']);
 
@@ -517,12 +960,17 @@
                 exit();
             }
 
+            Module::require("whatsapp");
+
+            Access::require("config_integracoes", "/configuracoes");
+
             $values = ["wa_enabled" => isset($_POST['wa_enabled']) ? "1" : "0"];
 
             foreach(array_merge(array_keys(ORDER_STATUS), ["alteracao", "via"]) as $status){
                 $values[WhatsApp::autoKey($status)] = isset($_POST[WhatsApp::autoKey($status)]) ? "1" : "0";
             }
 
+            Audit::log("config_salva", null, "WhatsApp: envio automático ".(isset($_POST['wa_enabled']) ? "ligado" : "desligado"));
             $setting = new Setting();
             $setting->save($_SESSION['id'], $values);
 
@@ -535,6 +983,8 @@
                 header("Location: /login");
                 exit();
             }
+
+            Access::require("config_integracoes", "/configuracoes");
 
             if(!isset($_SESSION['level']) || $_SESSION['level'] != 1){
                 $this->flash("error", "Só o administrador pode alterar o servidor do WhatsApp.", "/configuracoes/whatsapp");
@@ -553,6 +1003,7 @@
                 $values['wa_server_token'] = trim($_POST['wa_server_token']);
             }
 
+            Audit::log("config_salva", null, "Servidor do WhatsApp");
             $setting = new Setting();
             $setting->save(0, $values);
 
@@ -570,6 +1021,10 @@
                 header("Location: /login");
                 exit();
             }
+
+            Module::require("whatsapp");
+
+            Access::require("config_integracoes", "/configuracoes");
 
             $phone = isset($_POST['phone']) ? preg_replace('/\D/', '', $_POST['phone']) : "";
 
@@ -593,6 +1048,8 @@
                 exit();
             }
 
+            Access::require("config_integracoes", "/configuracoes");
+
             $result = WhatsApp::logout($_SESSION['id']);
 
             if(!empty($result['ok'])){
@@ -611,6 +1068,8 @@
                 header("Location: /login");
                 exit();
             }
+
+            Access::require("config_integracoes", "/configuracoes");
 
             $setting = new Setting();
             $current = $setting->getAll($_SESSION['id']);
@@ -636,6 +1095,7 @@
                 $this->flash("error", "Informe o usuário e a senha do e-mail.", "/configuracoes/email");
             }
 
+            Audit::log("config_salva", null, "E-mail (SMTP)");
             $setting->save($_SESSION['id'], [
                 "smtp_host" => $host,
                 "smtp_port" => (string) max(1, min(65535, $port)),
@@ -660,6 +1120,8 @@
                 exit();
             }
 
+            Access::require("config_integracoes", "/configuracoes");
+
             $setting = new Setting();
             $smtp = $setting->smtpConfig($_SESSION['id']);
 
@@ -682,6 +1144,8 @@
                 header("Location: /login");
                 exit();
             }
+
+            Access::require("config_integracoes", "/configuracoes");
 
             $setting = new Setting();
             $values = [];

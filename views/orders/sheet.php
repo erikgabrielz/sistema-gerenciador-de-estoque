@@ -3,6 +3,7 @@
     // Variáveis: $order, $parts, $store, $owner (id da loja), $via, $signature (ou null), $signatureValid
     $e = function($v){ return htmlspecialchars((string) $v); };
     $checklist = !empty($order['checklist']) ? json_decode($order['checklist'], true) : [];
+    $store = Branch::documentStore($store, $order['branch_id'] ?? null);
 ?>
 <main class="sheet">
         <header class="sheet-header">

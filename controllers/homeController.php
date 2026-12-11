@@ -13,6 +13,8 @@
                 exit();
             }
 
+            Module::require("estoque");
+
             $data['title'] = "Home - ".APP_NAME;         
             $this->loadView("home/home", $data);
         }
@@ -27,6 +29,8 @@
                 echo json_encode($return);
                 exit();
             }
+
+            Module::require("estoque");
 
             $stock = new Stock();
             $stock = $stock->getStock("", $_SESSION['id']);
@@ -45,6 +49,10 @@
                 exit(); 
             }
 
+            Module::require("estoque");
+
+            Access::require("estoque_editar", "/");
+
             $data['title'] = "Adicionar produto - ".APP_NAME;
             $data['items'] = $this->formItems();
 
@@ -57,6 +65,10 @@
                 header("Location: /login");
                 exit(); 
             }
+
+            Module::require("estoque");
+
+            Access::require("estoque_editar", "/");
 
             $_SESSION['message'] = [
                 "status" => "error",
@@ -90,7 +102,16 @@
             $stock = new Stock();
             $return = $stock->add($data);
 
+            if($return && is_numeric($return)){
+                $this->saveExtra((int) $return);
+                $initial = (new Stock())->quantityOf((int) $return);
+                if($initial > 0){
+                    StockMovement::log((int) $return, "cadastro", $initial, "", "", (float) ((new Stock())->getStock((int) $return, $_SESSION['id'])[0]['price'] ?? 0));
+                }
+            }
+
             if($return){
+                Audit::log("estoque_criado", is_numeric($return) ? (int) $return : null, $this->stockLabel(is_numeric($return) ? (int) $return : 0, $data));
                 $_SESSION['message'] = [
                     "status" => "success",
                     "text" => "Item adicionado ao estoque!"
@@ -112,6 +133,10 @@
                 header("Location: /login");
                 exit(); 
             }
+
+            Module::require("estoque");
+
+            Access::require("estoque_editar", "/");
 
             $data['title'] = "Editar item - ".APP_NAME;
 
@@ -135,6 +160,10 @@
                 header("Location: /login");
                 exit(); 
             }
+
+            Module::require("estoque");
+
+            Access::require("estoque_editar", "/");
 
             $_SESSION['message'] = [
                 "status" => "error",
@@ -167,9 +196,19 @@
             }
 
             $stock = new Stock();
+            $stockId = isset($data['id']) ? (int) $data['id'] : 0;
+            $before = $this->stockLabel($stockId);
+            $qtyBefore = $stock->quantityOf($stockId);
             $return = $stock->save($data);
 
             if($return){
+                $this->saveExtra($stockId);
+                $qtyAfter = $stock->quantityOf($stockId);
+                if($qtyBefore !== null && $qtyAfter !== null && $qtyAfter !== $qtyBefore){
+                    StockMovement::log($stockId, "ajuste", $qtyAfter - $qtyBefore, "", "Editado na tela do estoque");
+                }
+                $after = $this->stockLabel($stockId);
+                Audit::log("estoque_editado", $stockId ?: null, $before === $after ? $after : $before." → ".$after);
                 $_SESSION['message'] = [
                     "status" => "success",
                     "text" => "Operação realizada com sucesso!"
@@ -186,6 +225,10 @@
                 exit(); 
             }
 
+            Module::require("estoque");
+
+            Access::require("estoque_editar", "/");
+
             $_SESSION['message'] = [
                 "status" => "error",
                 "text" => "Operação não realizada. Tente novamente!"
@@ -193,9 +236,11 @@
 
             if(!empty($id)){
                 $stock = new Stock();
+                $label = $this->stockLabel((int) $id);
                 $return = $stock->delete($id);
 
                 if($return){
+                    Audit::log("estoque_apagado", (int) $id, $label);
                     $_SESSION['message'] = [
                         "status" => "success",
                         "text" => "Operação realizada com sucesso!"
@@ -213,6 +258,8 @@
                 exit(); 
             }
 
+            Module::require("estoque");
+
             if(empty($id)){
                 header("Location: /");
                 exit();
@@ -227,6 +274,8 @@
             $return = $stock->sell($id);
 
             if($return){
+                StockMovement::log((int) $id, "venda", -1, "Botão vender");
+                Audit::log("estoque_venda", (int) $id, $this->stockLabel((int) $id));
                 $_SESSION['message'] = [
                     "status" => "success",
                     "text" => "Operação realizada com sucesso!"
@@ -274,4 +323,47 @@
 
             return true;
         }
+
+        // "Película iPhone 11 (qtd 3, R$ 25,00)" para o registro de atividades
+        private function stockLabel($id, $fallback = []){
+            $item = $id ? (new Stock())->getStock($id, $_SESSION['id']) : false;
+            $item = !empty($item) ? $item[0] : null;
+
+            if(!$item){
+                return isset($fallback['quantity']) ? "qtd ".(int) $fallback['quantity'] : "";
+            }
+
+            return trim($item['category']." ".$item['product']." ".$item['brand'])." (qtd ".(int) $item['quantity'].", R$ ".number_format((float) $item['price'], 2, ",", ".").")";
+        }
+
+        // Preço de venda / mínimo vindos do formulário
+        private function saveExtra($id){
+            $sale = isset($_POST['sale_price']) ? preg_replace("/\D/", "", $_POST['sale_price']) : "";
+            $min = isset($_POST['min_quantity']) && trim($_POST['min_quantity']) !== "" ? max(0, min(1000, (int) $_POST['min_quantity'])) : null;
+            (new Stock())->setExtra($id, $sale === "" || (int) $sale === 0 ? null : ((int) $sale) / 100, $min);
+        }
+
+        // Histórico do item (modal)
+        public function movimentos($id = ""){
+            header("Content-Type: application/json; charset=utf-8");
+            if(!$this->validLogin()){
+                echo json_encode(["found" => false]);
+                exit();
+            }
+            Module::require("estoque");
+
+            $item = (new Stock())->getStock((int) $id, $_SESSION['id']);
+            if(empty($item)){
+                echo json_encode(["found" => false]);
+                exit();
+            }
+
+            echo json_encode([
+                "found" => true,
+                "item" => ["name" => trim($item[0]['category']." ".$item[0]['product']." ".$item[0]['brand']), "quantity" => (int) $item[0]['quantity']],
+                "movements" => (new StockMovement())->byItem((int) $id),
+                "types" => StockMovement::TYPES
+            ]);
+        }
     }
+?>

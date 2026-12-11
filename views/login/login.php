@@ -52,9 +52,12 @@
             </form>
 
             <a class="auth-link" href="/redefinir">Esqueceu a senha?</a>
+            <?php if(Setting::get("saas_signup_open", 0) === "1"): ?>
+                <a class="auth-link" href="/cadastro">Não tem conta? <strong>Criar conta grátis</strong></a>
+            <?php endif; ?>
         </section>
 
-        <p class="auth-footer">&copy; <?php echo date("Y")." ".APP_NAME; ?></p>
+        <p class="auth-footer">&copy; <?php echo date("Y")." ".APP_NAME; ?> · <a href="/termos">Termos</a> · <a href="/privacidade">Privacidade</a></p>
     </main>
 
     <script>

@@ -16,6 +16,14 @@
             const WARRANTY_DENY_REASONS = <?php echo json_encode(Order::WARRANTY_DENY_REASONS); ?>;
             const WARRANTY_RESULTS = { analise: "Garantia em análise", coberta: "Garantia coberta", negada: "Garantia negada" };
 
+            // Permissões do perfil logado (o servidor também confere cada ação)
+            // Módulos ativos da loja (botões de módulos inativos aparecem desabilitados)
+            const MODULES = <?php echo json_encode(isset($_SESSION['id']) && !empty($_SESSION['user-logged']) ? array_combine(array_keys(Module::NAMES), array_map(["Module", "has"], array_keys(Module::NAMES))) : new stdClass()); ?>;
+            const lockedAttr = (module) => MODULES[module] ? "" : `disabled aria-disabled="true" title="Módulo não ativo nesta loja"`;
+            const USER_ID = <?php echo json_encode(isset($_SESSION['id']) ? Access::userId() : 0); ?>;
+            const USER_ROLE = <?php echo json_encode(isset($_SESSION['id']) ? Access::role() : ""); ?>;
+            const CAN = <?php echo json_encode(isset($_SESSION['id']) ? array_combine(array_keys(Access::PERMISSIONS), array_map(["Access", "can"], array_keys(Access::PERMISSIONS))) : new stdClass()); ?>;
+
             const STORE_NAME = <?php echo json_encode(isset($_SESSION['id']) ? Setting::get("store_name") : APP_NAME); ?>;
 
             // Textos das mensagens de WhatsApp por status (Configurações > Mensagens)
@@ -52,9 +60,10 @@
         <script src="<?php echo BASE_URL; ?>/assets/js/orderDetails.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/quickAdd.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/warranty.js"></script>
+        <script src="<?php echo BASE_URL; ?>/assets/js/payments.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/database.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/clientForm.js"></script>
         <script src="<?php echo BASE_URL; ?>/assets/js/stockForm.js"></script>
     </footer>
 </body>
-</html>
+</html>

@@ -47,7 +47,12 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
                 </button>
             </a>`;
 
+        // Quanto falta receber (O.S antigas entregues contam como quitadas)
+        const openBalance = (item) => item.status == "entregue" && Number(item.payment_tracked) === 0 ? 0 : Math.max(0, Math.round((Number(item.price) - Number(item.paid)) * 100) / 100);
+
         const ICONS = {
+            // cifrão: receber pagamento
+            receive: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6.5v11"/>',
             // pacote com check: entregar ao cliente
             deliver: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5"/><path d="m9 15 2 2 4-4"/>',
             // check em círculo: cliente aprovou
@@ -114,7 +119,12 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
             }
 
             if (item.status == "concluida") {
-                html += svgButton("", ICONS.deliver, "Marcar como entregue ao cliente", `confirmAlert('status', 'order', ${item.id}, 'entregue')`);
+                html += svgButton("", ICONS.deliver, "Entregar e receber", `openDelivery(${item.id})`);
+            }
+
+            // Entregue com valor em aberto: receber o restante
+            if (item.status == "entregue" && openBalance(item) > 0) {
+                html += svgButton("", ICONS.receive, "Receber o que falta", `openOrderPayment(${item.id}, ${openBalance(item)})`);
             }
 
             if (item.status == "aberta") {
@@ -139,7 +149,9 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
                 html += svgButton("", ICONS.analyze, "Registrar análise da garantia", `openWarrantyDecision(${item.id})`);
             }
 
-            html += button("", "trash.png", "Excluir", `confirmAlert('delete', 'order', ${item.id})`);
+            if (CAN.os_apagar) {
+                html += button("", "trash.png", "Excluir", `confirmAlert('delete', 'order', ${item.id})`);
+            }
 
             return html;
         };
@@ -170,7 +182,10 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
                             ${item.signed_at ? `<span class="tag tag-signed" title="Assinada pelo cliente">✍ Assinada</span>` : ""}
                             ${Number(item.returns_count) > 0 ? `<span class="tag tag-late">${item.returns_count} retorno${item.returns_count > 1 ? "s" : ""}</span>` : ""}
                             ${Number(item.photos_count) > 0 ? `<span class="tag">${item.photos_count} foto${item.photos_count > 1 ? "s" : ""}</span>` : ""}
-                            <span class="tag tag-money">${formatMoney(item.price)}${Number(item.parts_cost) > 0 || Number(item.price) > 0 ? ` &middot; lucro ${formatMoney(profit)}` : ""}</span>
+                            ${item.status == "entregue" && openBalance(item) > 0 ? `<span class="tag tag-late">A receber ${formatMoney(openBalance(item))}</span>` : ""}
+                            ${!["entregue", "cancelada"].includes(item.status) && Number(item.paid) > 0 ? `<span class="tag tag-ok">Sinal ${formatMoney(item.paid)}</span>` : ""}
+                            ${item.technician_name ? `<span class="tag" title="Técnico responsável">🔧 ${escapeHTML(item.technician_name)}</span>` : ""}
+                            <span class="tag tag-money">${formatMoney(item.price)}${CAN.financeiro && (Number(item.parts_cost) > 0 || Number(item.price) > 0) ? ` &middot; lucro ${formatMoney(profit)}` : ""}</span>
                         </p>
                     </div>
                     <div class="item-action">${actions(item)}</div>
@@ -188,16 +203,19 @@ if (document.getElementById("orders-items") && document.getElementById("status-f
 
             document.getElementById("count-late").textContent = data.filter(item => item.is_late == 1).length;
             document.getElementById("count-warranty").textContent = data.filter(item => item.warranty_of && !["entregue", "cancelada"].includes(item.status)).length;
+            const mine = document.getElementById("count-mine");
+            if (mine) mine.textContent = data.filter(item => Number(item.technician) === USER_ID && !["entregue", "cancelada"].includes(item.status)).length;
         };
 
         const applyFilters = () => {
             const searchTerms = searchInput.value.toLowerCase().split(' ').filter(term => term.trim() !== '');
 
             const filteredList = data.filter(item => {
-                const text = `#${item.id} ${item.id} ${item.warranty_of ? "garantia retorno" : ""} ${item.name} ${item.cpf} ${item.phone} ${item.model} ${item.imei} ${item.defect} ${item.service} ${item.parts_list ?? ""}`.toLowerCase();
+                const text = `#${item.id} ${item.id} ${item.warranty_of ? "garantia retorno" : ""} ${item.technician_name ?? ""} ${item.name} ${item.cpf} ${item.phone} ${item.model} ${item.imei} ${item.defect} ${item.service} ${item.parts_list ?? ""}`.toLowerCase();
                 const matchesSearch = searchTerms.every(term => text.includes(term));
                 const matchesStatus = currentStatus === "" || item.status == currentStatus || (currentStatus == "late" && item.is_late == 1)
-                    || (currentStatus == "warranty" && item.warranty_of && !["entregue", "cancelada"].includes(item.status));
+                    || (currentStatus == "warranty" && item.warranty_of && !["entregue", "cancelada"].includes(item.status))
+                    || (currentStatus == "mine" && Number(item.technician) === USER_ID && !["entregue", "cancelada"].includes(item.status));
 
                 return matchesSearch && matchesStatus;
             });

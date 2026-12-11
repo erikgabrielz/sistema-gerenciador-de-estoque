@@ -22,7 +22,7 @@
             <div class="quick-actions flex wrap">
                 <a class="button button-text button-primary" href="/servicos/newOrder">+ Nova O.S</a>
                 <a class="button button-text button-secondary" href="/clientes/add">+ Cliente</a>
-                <a class="button button-text button-secondary" href="/home/add">+ Estoque</a>
+                <?php if(Access::can("estoque_editar")){ ?><?php if(Module::has("estoque")){ ?><a class="button button-text button-secondary" href="/home/add">+ Estoque</a><?php }else{ ?><span class="button button-text button-secondary button-locked" aria-disabled="true" title="Módulo Estoque e PDV não está ativo">+ Estoque 🔒</span><?php } ?><?php } ?>
             </div>
         </div>
     </article>
@@ -62,7 +62,8 @@
     </article>
 
     <div class="dashboard-grid">
-        <!-- Mês atual -->
+        <!-- Mês atual (valores: só quem vê o financeiro) -->
+        <?php if(Access::can("financeiro")){ ?>
         <article class="panel">
             <h2>Este mês</h2>
             <div class="month-numbers">
@@ -105,6 +106,7 @@
                 <span><i class="dot dot-profit"></i> Lucro</span>
             </div>
         </article>
+        <?php } ?>
 
         <!-- Prontas para retirada -->
         <article class="panel">

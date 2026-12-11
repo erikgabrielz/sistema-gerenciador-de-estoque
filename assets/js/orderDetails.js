@@ -62,6 +62,7 @@ function openOrderDetails(id) {
                     ${o.deadline && !finished && o.status != "cancelada" ? `<span class="details-muted">Prazo ${date(o.deadline)}</span>` : ""}
                     ${o.approval == "aprovado" ? `<span class="tag tag-ok">Orçamento aprovado ${o.approval_at ? "em " + dateTime(o.approval_at) : ""}</span>` : ""}
                     <span class="details-muted">Entrada ${dateTime(o.created_at)}</span>
+                    ${o.technician_name ? `<span class="details-muted">Técnico: ${escape(o.technician_name)}</span>` : ""}
                 </div>
 
                 <div class="details-grid">
@@ -120,9 +121,32 @@ function openOrderDetails(id) {
                     </table>` : `<p class="details-muted">Nenhuma peça vinculada.</p>`}
                     <div class="order-totals details-totals">
                         <div><span>Custo das peças</span><strong>${money(cost)}</strong></div>
-                        <div><span>Lucro</span><strong class="${profit < 0 ? "negative" : "positive"}">${money(profit)}</strong></div>
+                        ${CAN.financeiro ? `<div><span>Lucro</span><strong class="${profit < 0 ? "negative" : "positive"}">${money(profit)}</strong></div>` : ""}
                         <div><span>Total cobrado</span><strong>${money(o.price)}</strong></div>
                     </div>
+                </section>
+
+                <section class="details-section">
+                    <h4>Pagamentos</h4>
+                    ${data.payments.length ? `
+                    <table class="details-table pay-history">
+                        ${data.payments.map(p => `
+                            <tr class="${p.canceled_at ? "pay-canceled" : ""}">
+                                <td>${dateTime(p.paid_at)}<br><small>${escape({ sinal: "Sinal", entrega: "Na entrega", posterior: "Recebido depois", venda: "Venda" }[p.stage] || p.stage)} · ${escape(p.user_name || "")}</small></td>
+                                <td>${escape(PAYMENT_METHODS[p.method] || p.method)}${Number(p.installments) > 1 ? ` ${p.installments}x` : ""}${p.canceled_at ? `<br><small>Estornado: ${escape(p.cancel_reason)}</small>` : ""}</td>
+                                <td class="right">${money(p.amount)}${!p.canceled_at && CAN.estornar ? `<br><button type="button" class="link-button" onclick="openRefund(${p.id}, '${escape(PAYMENT_METHODS[p.method] || p.method)} ${money(p.amount)}')">estornar</button>` : ""}</td>
+                            </tr>`).join("")}
+                    </table>` : `<p class="details-muted">${Number(o.payment_tracked) === 0 && o.status == "entregue" ? "O.S de antes do controle de pagamentos: considerada paga na entrega." : "Nenhum pagamento registrado."}</p>`}
+                    <div class="order-totals details-totals">
+                        <div><span>Pago</span><strong class="positive">${money(o.paid)}</strong></div>
+                        <div><span>Falta receber</span><strong class="${Number(data.balance) > 0 ? "negative" : ""}">${money(data.balance)}</strong></div>
+                    </div>
+                    ${Number(data.balance) > 0 && o.status != "cancelada" ? `
+                    <div class="details-actions">
+                        ${o.status == "concluida"
+                            ? `<button type="button" class="button button-primary" onclick="openDelivery(${o.id})">Entregar e receber</button>`
+                            : `<button type="button" class="button button-secondary" onclick="openOrderPayment(${o.id}, ${Number(data.balance)}, '${o.status == "entregue" ? "Restante que ficou a receber" : "Sinal / adiantamento"}')">${o.status == "entregue" ? "Receber o que falta" : "Receber sinal"}</button>`}
+                    </div>` : ""}
                 </section>
 
                 <div class="details-grid">
@@ -156,14 +180,16 @@ function openOrderDetails(id) {
                             <p class="details-muted">${o.status == "cancelada" ? "O.S cancelada." : "Ainda não assinada pelo cliente."}</p>
                             ${o.status != "cancelada" ? `
                             <div class="details-buttons">
-                                <button type="button" class="button button-whatsapp button-text" onclick="sendOrderCopy(${o.id}, this)">Enviar via no WhatsApp</button>
-                                <a class="button button-secondary button-text" href="${BASE_URL}/acompanhar/os/${o.tracking_code}" target="_blank" rel="noopener" title="Abre a via para o cliente assinar neste aparelho (tablet/celular da loja)">Assinar no balcão</a>
+                                <button type="button" class="button button-whatsapp button-text" onclick="sendOrderCopy(${o.id}, this)" ${lockedAttr("acompanhamento")}>Enviar via no WhatsApp</button>
+                                ${MODULES.acompanhamento
+                                    ? `<a class="button button-secondary button-text" href="${BASE_URL}/acompanhar/os/${o.tracking_code}" target="_blank" rel="noopener" title="Abre a via para o cliente assinar neste aparelho (tablet/celular da loja)">Assinar no balcão</a>`
+                                    : `<button type="button" class="button button-secondary button-text" ${lockedAttr("acompanhamento")}>Assinar no balcão</button>`}
                             </div>` : ""}`}
                     </section>
 
                     <section class="details-section">
                         <h4>Acompanhamento do cliente</h4>
-                        <p><a class="details-link" href="${link}" target="_blank" rel="noopener">${link}</a></p>
+                        ${MODULES.acompanhamento ? `<p><a class="details-link" href="${link}" target="_blank" rel="noopener">${link}</a></p>` : `<p class="details-muted">🔒 Módulo Acompanhamento em tempo real não está ativo nesta loja.</p>`}
                         <p class="details-muted">Código: <strong>${escape(o.tracking_code)}</strong></p>
                     </section>
 

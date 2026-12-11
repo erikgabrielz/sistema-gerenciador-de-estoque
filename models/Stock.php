@@ -3,12 +3,28 @@
     class Stock extends Model{
 
         private $table = "stock";
+        private static $installed = false;
+
+        public function __construct(){
+            parent::__construct();
+
+            if(!self::$installed && !empty($this->connect)){
+                // price = custo; sale_price = preço de venda; min_quantity = mínimo para repor (vazio = alerta geral da loja)
+                $columns = array_column($this->connect->query("SHOW COLUMNS FROM ".$this->table)->fetchAll(), "Field");
+                if(!in_array("sale_price", $columns)){
+                    $this->connect->exec("ALTER TABLE ".$this->table." ADD `sale_price` double NULL DEFAULT NULL, ADD `min_quantity` int(11) NULL DEFAULT NULL");
+                }
+                self::$installed = true;
+                new StockMovement();
+            }
+        }
 
         public function getStock($id = "", $user_id = ""){
 
             $response = false;
             $sql = "
-            SELECT ".$this->table.".id, brands.brand, categories.category, products.product, types.type, extras.extra, suppliers.supplier, price, quantity
+            SELECT ".$this->table.".id, brands.brand, categories.category, products.product, types.type, extras.extra, suppliers.supplier, price, quantity, sale_price, min_quantity,
+                   ".$this->table.".brand AS brand_id, ".$this->table.".category AS category_id, ".$this->table.".product AS product_id, ".$this->table.".supplier AS supplier_id
             FROM ".$this->table."
             INNER JOIN brands on stock.brand = brands.id
             INNER JOIN categories on stock.category = categories.id
@@ -30,6 +46,11 @@
             }
             $where[] = $this->table.".user_created = ".(int) $user_id;
 
+            // Filiais: lista = estoque da filial atual; item pelo id = qualquer filial permitida
+            if(isset($_SESSION['id']) && (int) $user_id === (int) $_SESSION['id'] && !empty($_SESSION['user-logged'])){
+                $where[] = empty($id) ? Branch::sqlCurrent($this->table.".branch_id") : Branch::sqlIn($this->table.".branch_id");
+            }
+
             if(count($where) > 0){
                 $sql = $sql." WHERE ".implode(" AND ", $where);
             }
@@ -49,7 +70,7 @@
         public function getstatistics(){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT SUM(quantity) as total_quantity, SUM(price * quantity) AS total_price  FROM ".$this->table." WHERE user_created = :user_created");
+            $sql = $this->connect->prepare("SELECT SUM(quantity) as total_quantity, SUM(price * quantity) AS total_price  FROM ".$this->table." WHERE user_created = :user_created AND ".Branch::reportSql("branch_id"));
             $sql->bindValue(":user_created", $_SESSION["id"]);
             $sql->execute();
             
@@ -63,7 +84,7 @@
         public function add($data){
             $response = false;
 
-            $sql = $this->connect->prepare("INSERT INTO ".$this->table." VALUES (default, :brand, :category, :product, :supplier, :type, :extra, :price, :quantity, :user_created)");
+            $sql = $this->connect->prepare("INSERT INTO ".$this->table." (brand, category, product, supplier, type, extra, price, quantity, user_created, branch_id) VALUES (:brand, :category, :product, :supplier, :type, :extra, :price, :quantity, :user_created, ".(int) Branch::current().")");
 
             foreach($data as $key => $value){
                 $key = ":".strtolower($key);
@@ -77,7 +98,7 @@
             $sql->bindValue(":user_created", $_SESSION['id']);
 
             if($sql->execute()){
-                $response = true;
+                $response = (int) $this->connect->lastInsertId() ?: true;
             }
 
             return $response;
@@ -89,7 +110,7 @@
             $id = $data['id'];
             array_shift($data);
 
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET brand=:brand, category=:category, product=:product, supplier=:supplier, type=:type, extra=:extra, price=:price, quantity=:quantity WHERE id = :id AND user_created = ".(int) $_SESSION['id']);
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET brand=:brand, category=:category, product=:product, supplier=:supplier, type=:type, extra=:extra, price=:price, quantity=:quantity WHERE id = :id AND user_created = ".(int) $_SESSION['id']." AND ".Branch::sqlIn("branch_id"));
 
             foreach($data as $key => $value){
                 $key = ":".strtolower($key);
@@ -112,7 +133,7 @@
         public function delete($id){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT id FROM ".$this->table." WHERE id = :id AND user_created = ".(int) $_SESSION['id']);
+            $sql = $this->connect->prepare("SELECT id FROM ".$this->table." WHERE id = :id AND user_created = ".(int) $_SESSION['id']." AND ".Branch::sqlIn("branch_id"));
             $sql->bindParam(":id", $id);
             $sql->execute();
 
@@ -132,7 +153,7 @@
             $response = false;
 
             // Só dá baixa se ainda houver quantidade disponível
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `quantity` = `quantity` - 1 WHERE `id` = :id AND `quantity` > 0 AND user_created = ".(int) $_SESSION['id']);
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET `quantity` = `quantity` - 1 WHERE `id` = :id AND `quantity` > 0 AND user_created = ".(int) $_SESSION['id']." AND ".Branch::sqlIn("branch_id"));
             $sql->bindParam(":id", $id);
             $sql->execute();
 
@@ -181,5 +202,38 @@
             $sql->execute();
 
             return $sql->fetch();
+        }
+
+        // Preço de venda e estoque mínimo (fora do STOCK_COLUMNS do config.php)
+        public function setExtra($id, $salePrice, $minQuantity){
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET sale_price = :sale, min_quantity = :min WHERE id = :id AND user_created = :store");
+            $sql->bindValue(":sale", $salePrice, $salePrice === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $sql->bindValue(":min", $minQuantity, $minQuantity === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $sql->bindValue(":id", (int) $id);
+            $sql->bindValue(":store", (int) $_SESSION['id']);
+            return $sql->execute();
+        }
+
+        public function quantityOf($id){
+            $sql = $this->connect->prepare("SELECT quantity FROM ".$this->table." WHERE id = :id AND user_created = :store");
+            $sql->execute([":id" => (int) $id, ":store" => (int) $_SESSION['id']]);
+            $value = $sql->fetchColumn();
+            return $value === false ? null : (int) $value;
+        }
+
+        // Itens abaixo do mínimo (do item ou o alerta geral)
+        public function toRestock($defaultMin){
+            $sql = $this->connect->prepare("
+                SELECT s.id, s.quantity, s.price, s.sale_price, COALESCE(s.min_quantity, :def) AS minimum, s.supplier AS supplier_id,
+                       TRIM(CONCAT(c.category, ' ', p.product, ' ', b.brand)) AS name, sp.supplier,
+                       (SELECT COALESCE(SUM(-m.quantity), 0) FROM stock_movements m WHERE m.stock_id = s.id AND m.quantity < 0 AND m.type IN ('venda', 'uso_os') AND m.created >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS used_30d
+                FROM stock s
+                INNER JOIN categories c ON c.id = s.category INNER JOIN products p ON p.id = s.product INNER JOIN brands b ON b.id = s.brand
+                LEFT JOIN suppliers sp ON sp.id = s.supplier
+                WHERE s.user_created = :store AND ".Branch::sqlCurrent("s.branch_id")." AND s.quantity <= COALESCE(s.min_quantity, :def2)
+                ORDER BY s.quantity, name
+            ");
+            $sql->execute([":def" => (int) $defaultMin, ":def2" => (int) $defaultMin, ":store" => (int) $_SESSION['id']]);
+            return $sql->fetchAll();
         }
     }

@@ -19,6 +19,9 @@
             <?php endforeach; ?>
             <button type="button" class="chip chip-late" data-status="late">Atrasadas <span class="chip-count" id="count-late">0</span></button>
             <button type="button" class="chip chip-warranty" data-status="warranty" title="Retornos em garantia em aberto">Garantia <span class="chip-count" id="count-warranty">0</span></button>
+            <?php if(count((new User())->members($_SESSION['id'])) > 1): ?>
+                <button type="button" class="chip" data-status="mine" title="O.S em que você é o técnico responsável">Minhas <span class="chip-count" id="count-mine">0</span></button>
+            <?php endif; ?>
         </div>
     </article>
 

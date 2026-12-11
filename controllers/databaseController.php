@@ -97,6 +97,12 @@
                 exit();
             }
 
+            // Renomear é para dono/gerente; cadastrar novo item é liberado para todos
+            if($id > 0 && !Access::can("cadastros")){
+                echo json_encode(["ok" => false, "message" => "Seu perfil não pode renomear cadastros. Fale com o dono ou gerente."]);
+                exit();
+            }
+
             if($value === ""){
                 echo json_encode(["ok" => false, "message" => "Digite um valor."]);
                 exit();
@@ -155,6 +161,8 @@
                 exit();
             }
 
+            Access::require("cadastros", "/database");
+
             $table = isset($_POST['table']) ? $_POST['table'] : "";
             $id = isset($_POST['id']) ? (int) $_POST['id'] : 0;
 
@@ -190,6 +198,8 @@
                 echo json_encode(["ok" => false, "message" => "Sessão expirada. Faça login novamente."]);
                 exit();
             }
+
+            Access::require("cadastros", "/database");
 
             $table = isset($_POST['table']) ? $_POST['table'] : "";
             $id = isset($_POST['id']) ? (int) $_POST['id'] : 0;
