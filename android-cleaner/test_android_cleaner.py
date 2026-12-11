@@ -14,15 +14,19 @@ from android_cleaner import (
     AndroidCleaner,
     HIDDEN_PROCESS_FLAGS,
     app_label_cache_key,
+    assess_adware_risk,
+    clean_named_packages,
     license_request,
     license_url,
     parse_battery_stats,
     parse_aapt_label,
     parse_aapt_icon_paths,
+    parse_aapt_permissions,
     parse_devices,
     parse_notification_counts,
     parse_package_apk_info,
     parse_package_apk_paths,
+    parse_pm_path_output,
     parse_package_uids,
     parse_packages,
     parse_usage_stats,
@@ -58,10 +62,87 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
         )
         self.assertEqual(parse_packages(output), ["com.example.good"])
 
+    def test_clean_named_packages_matches_case_insensitive_display_names(self):
+        packages = [
+            "com.example.cleaner",
+            "com.example.clean",
+            "com.example.notes",
+            "com.example.cleanbackup",
+        ]
+        labels = {
+            "com.example.cleaner": "Phone CLEANER",
+            "com.example.clean": "Clean storage",
+            "com.example.notes": "Notes",
+        }
+
+        self.assertEqual(
+            clean_named_packages(packages, labels),
+            ["com.example.cleaner", "com.example.clean", "com.example.cleanbackup"],
+        )
+
+    def test_parse_aapt_permissions_reads_requested_permission_variants(self):
+        output = (
+            "package: name='com.example.app' versionCode='1'\n"
+            "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'\n"
+            "uses-permission-sdk-23: name='android.permission.RECEIVE_BOOT_COMPLETED'\n"
+            "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'\n"
+        )
+
+        self.assertEqual(
+            parse_aapt_permissions(output),
+            [
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.SYSTEM_ALERT_WINDOW",
+            ],
+        )
+        self.assertEqual(
+            parse_aapt_permissions("package: name='com.example.app'\n"),
+            [],
+        )
+        self.assertIsNone(
+            parse_aapt_permissions("application-label:'partial output'\n")
+        )
+
+    def test_assess_adware_risk_reports_explainable_permission_signals(self):
+        self.assertEqual(
+            assess_adware_risk(None),
+            ("Não analisado", []),
+        )
+        self.assertEqual(
+            assess_adware_risk([]),
+            ("Sem sinais (inconclusivo)", []),
+        )
+        self.assertEqual(
+            assess_adware_risk(["android.permission.SYSTEM_ALERT_WINDOW"]),
+            (
+                "Sinal isolado — inconclusivo",
+                [
+                    "Pode exibir conteúdo sobre outros apps (permissão de sobreposição)."
+                ],
+            ),
+        )
+        combined, signals = assess_adware_risk(
+            [
+                "android.permission.SYSTEM_ALERT_WINDOW",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+            ],
+            is_system=False,
+        )
+        self.assertEqual(combined, "Sinais combinados — revisar")
+        self.assertEqual(len(signals), 2)
+        system_risk, _system_signals = assess_adware_risk(
+            [
+                "android.permission.SYSTEM_ALERT_WINDOW",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+            ],
+            is_system=True,
+        )
+        self.assertEqual(system_risk, "App do sistema — revisar com cautela")
+
     def test_parse_package_apk_paths_prefers_base_apk(self):
         output = (
             "package:/data/app/com.example.chat-1/split_config.en.apk=com.example.chat\n"
-            "package:/data/app/com.example.chat-1/base.apk=com.example.chat versionCode:14\n"
+            "package:/data/app/com.example.chat-1/base.apk=com.example.chat versionCode=14 versionName=1.4\n"
             "package:/data/app/com.example.bad/not-an-apk=com.example.bad\n"
             "package:/data/app/com.example.bad/base.apk=com.example.bad;invalid\n"
         )
@@ -75,6 +156,14 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
             parse_package_apk_info(output)[1],
             {"com.example.chat": "14"},
         )
+        self.assertEqual(
+            parse_pm_path_output(
+                "package:/data/app/com.example.app/split_config.en.apk\n"
+                "package:/data/app/com.example.app/base.apk\n"
+            ),
+            "/data/app/com.example.app/base.apk",
+        )
+        self.assertIsNone(parse_pm_path_output("Failure [package not found]\n"))
 
     def test_parse_aapt_label_prefers_locale_and_falls_back_to_language(self):
         output = (
@@ -89,12 +178,17 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
     def test_aapt_icon_paths_prefer_largest_raster_variant(self):
         output = (
             "application-icon-160:'res/mipmap-mdpi/icon.png'\n"
+            "application-icon-320:'res/mipmap-xhdpi/icon.jpg'\n"
             "application-icon-480:'res/mipmap-xxhdpi/icon.webp'\n"
             "application-icon-640:'res/mipmap-anydpi/icon.xml'\n"
         )
         self.assertEqual(
             parse_aapt_icon_paths(output),
-            ["res/mipmap-xxhdpi/icon.webp", "res/mipmap-mdpi/icon.png"],
+            [
+                "res/mipmap-xxhdpi/icon.webp",
+                "res/mipmap-xhdpi/icon.jpg",
+                "res/mipmap-mdpi/icon.png",
+            ],
         )
 
     def test_read_aapt_icon_extracts_png_from_apk(self):
@@ -129,6 +223,24 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
 
         png_data = base64.b64decode(icon_data)
         self.assertTrue(png_data.startswith(b"\x89PNG\r\n\x1a\n"))
+        with Image.open(BytesIO(png_data)) as image:
+            self.assertEqual(image.format, "PNG")
+            self.assertEqual(image.size, (2, 2))
+
+    def test_read_aapt_icon_converts_jpeg_to_png(self):
+        jpeg_buffer = BytesIO()
+        Image.new("RGB", (2, 2), (40, 100, 220)).save(jpeg_buffer, format="JPEG")
+        with tempfile.TemporaryDirectory() as folder:
+            apk_path = os.path.join(folder, "app.apk")
+            with zipfile.ZipFile(apk_path, "w") as apk:
+                apk.writestr("res/icon.jpg", jpeg_buffer.getvalue())
+
+            icon_data = read_aapt_icon(
+                apk_path,
+                "application-icon-320:'res/icon.jpg'",
+            )
+
+        png_data = base64.b64decode(icon_data)
         with Image.open(BytesIO(png_data)) as image:
             self.assertEqual(image.format, "PNG")
             self.assertEqual(image.size, (2, 2))
@@ -173,11 +285,16 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
 
             def fake_aapt(_aapt_path, apk_path):
                 self.assertTrue(os.path.isfile(apk_path))
-                return "application-label:'Example app'"
+                return (
+                    "package: name='com.example.app' versionCode='14'\n"
+                    "application-label:'Example app'\n"
+                    "uses-permission: name='android.permission.SYSTEM_ALERT_WINDOW'"
+                )
 
             with patch("android_cleaner.run_adb", side_effect=fake_pull), patch(
                 "android_cleaner.run_aapt", side_effect=fake_aapt
             ):
+                permissions = {}
                 labels, missing, warnings = read_app_labels(
                     "adb.exe",
                     "device-1",
@@ -187,11 +304,23 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
                     "",
                     cache_path=os.path.join(folder, "labels.json"),
                     progress_callback=lambda *args: progress.append(args),
+                    permissions_callback=lambda package, values: permissions.update(
+                        {package: values}
+                    ),
                 )
 
         self.assertEqual(labels, {"com.example.app": "Example app"})
         self.assertEqual(missing, [])
-        self.assertEqual(warnings, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("sem ícone raster compatível", warnings[0])
+        self.assertEqual(
+            permissions,
+            {
+                "com.example.app": [
+                    "android.permission.SYSTEM_ALERT_WINDOW"
+                ]
+            },
+        )
         self.assertEqual(
             progress,
             [(1, 1, "com.example.app", "Example app", None)],
@@ -220,8 +349,10 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
             def fake_aapt(_aapt_path, _apk_path):
                 aapt_count.append(True)
                 return (
+                    "package: name='com.example.app' versionCode='14'\n"
                     "application-label:'Example app'\n"
                     "application-icon-320:'res/icon.png'\n"
+                    "uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'\n"
                 )
 
             with patch("android_cleaner.run_adb", side_effect=fake_pull), patch(
@@ -306,6 +437,7 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
 
             def fake_aapt(_aapt_path, _apk_path):
                 return (
+                    "package: name='com.example.app' versionCode='14'\n"
                     "application-label:'Example app'\n"
                     "application-icon-320:'res/icon.webp'\n"
                 )
@@ -346,16 +478,22 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
         result = {}
         cleaner._start_task = lambda _status, work, _callback: result.update(work())
 
-        def fake_read_app_labels(*_args, progress_callback=None):
+        resolved_paths = {}
+
+        def fake_read_app_labels(
+            *args,
+            progress_callback=None,
+            permissions_callback=None,
+        ):
+            resolved_paths.update(args[3])
             progress_callback(1, 1, "com.example.app", "Example app", None)
             return {"com.example.app": "Example app"}, [], []
 
         def fake_optional_adb(_adb_path, _serial, args, _label, timeout=45):
             if "--show-versioncode" in args:
-                return (
-                    "package:/data/app/com.example.app/base.apk=com.example.app versionCode:14",
-                    None,
-                )
+                return "package:com.example.app\n", None
+            if args == ["shell", "pm", "path", "com.example.app"]:
+                return "package:/data/app/com.example.app/base.apk\n", None
             if args == ["shell", "getprop", "persist.sys.locale"]:
                 return "en-US", None
             return None, "Not available"
@@ -374,6 +512,10 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
             cleaner.scan_packages()
 
         self.assertEqual(result["labels"], {"com.example.app": "Example app"})
+        self.assertEqual(
+            resolved_paths,
+            {"com.example.app": "/data/app/com.example.app/base.apk"},
+        )
         events = []
         while not cleaner.results.empty():
             events.append(cleaner.results.get_nowait())
@@ -381,6 +523,81 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
             [event[0] for event in events],
             ["scan_started", "scan_progress", "scan_phase"],
         )
+
+    def test_packages_loaded_automatically_removes_matching_app_names(self):
+        cleaner = AndroidCleaner.__new__(AndroidCleaner)
+        cleaner.app_labels = {}
+        cleaner.app_icons = {}
+        inserted = []
+        cleaner.app_list = SimpleNamespace(
+            get_children=lambda: (),
+            delete=lambda *_items: None,
+            insert=lambda *_args, **kwargs: inserted.append(kwargs),
+        )
+        cleaner.app_count = SimpleNamespace(set=lambda _value: None)
+        cleaner.status = SimpleNamespace(set=lambda _value: None)
+        cleaner._finish_scan_progress = lambda: None
+        removed = []
+        cleaner._remove_packages = lambda packages, automatic=False: removed.append(
+            (packages, automatic)
+        )
+        scan_result = {
+            "packages": ["com.example.app"],
+            "labels": {"com.example.app": "Example app"},
+            "metrics": {
+                "com.example.app": {
+                    "usage": None,
+                    "notifications": None,
+                    "battery": None,
+                }
+            },
+            "available": [],
+            "warnings": [],
+            "risks": {
+                "com.example.app": assess_adware_risk(
+                    [
+                        "android.permission.SYSTEM_ALERT_WINDOW",
+                        "android.permission.RECEIVE_BOOT_COMPLETED",
+                    ],
+                    is_system=False,
+                )
+            },
+        }
+
+        cleaner._packages_loaded(scan_result, None)
+        self.assertEqual(removed, [])
+        self.assertEqual(inserted[-1]["tags"], ("adware_suspect",))
+
+        scan_result["labels"] = {"com.example.app": "Example Cleaner"}
+        scan_result["risks"]["com.example.app"] = assess_adware_risk([])
+        cleaner._packages_loaded(scan_result, None)
+        self.assertEqual(removed, [(["com.example.app"], True)])
+        self.assertEqual(inserted[-1]["tags"], ())
+
+    def test_automatic_removal_notice_lists_display_names(self):
+        status = {}
+        cleaner = AndroidCleaner.__new__(AndroidCleaner)
+        cleaner.root = None
+        cleaner.app_labels = {"com.example.cleaner": "Example Cleaner"}
+        cleaner.status = SimpleNamespace(set=lambda value: status.update({"value": value}))
+        cleaner.app_list = SimpleNamespace(
+            delete=lambda *_items: None,
+            get_children=lambda: (),
+        )
+        cleaner.app_count = SimpleNamespace(set=lambda _value: None)
+
+        with patch("android_cleaner.messagebox.showinfo") as showinfo:
+            cleaner._removal_finished(
+                (
+                    [("com.example.cleaner", True, "Success")],
+                    "",
+                    True,
+                ),
+                None,
+            )
+
+        self.assertIn("Example Cleaner (com.example.cleaner)", status["value"])
+        self.assertIn("Example Cleaner (com.example.cleaner)", showinfo.call_args.args[1])
 
     def test_run_aapt_accepts_label_from_partial_output(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -517,6 +734,16 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             uninstall_command("adb.exe", "R58N123", "com.example.app;reboot")
+
+    def test_adware_recovery_guide_explains_safe_mode_without_adb(self):
+        cleaner = AndroidCleaner.__new__(AndroidCleaner)
+        cleaner.root = None
+
+        with patch("android_cleaner.messagebox.showinfo") as showinfo:
+            cleaner.show_adware_recovery_guide()
+
+        self.assertIn("Modo de segurança", showinfo.call_args.args[1])
+        self.assertIn("Depuração USB não pode ser ativada remotamente", showinfo.call_args.args[1])
 
     def test_saved_session_round_trip_and_clear(self):
         session = {

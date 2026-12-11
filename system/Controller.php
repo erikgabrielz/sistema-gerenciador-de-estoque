@@ -28,12 +28,16 @@
                     $_SESSION["email"] = $session['email'];
                     $_SESSION["level"] = $session['level'];
                 }else{
-                    setcookie("token", false, time() - 14400, '/');
+                    setcookie("token", "", [
+                        "expires" => time() - 14400,
+                        "path" => "/",
+                        "secure" => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== "off",
+                        "httponly" => true,
+                        "samesite" => "Lax"
+                    ]);
+                    unset($_COOKIE["token"]);
                     $_SESSION = array();
-                    session_destroy();
-
-                    header("Location: /");
-                    exit();
+                    session_regenerate_id(true);
                 }
             }
 

@@ -36,7 +36,18 @@ HIDDEN_PROCESS_FLAGS = (
     if os.name == "nt"
     else 0
 )
-APP_LABEL_CACHE_VERSION = 2
+APP_LABEL_CACHE_VERSION = 4
+ADWARE_PERMISSION_SIGNALS = {
+    "android.permission.SYSTEM_ALERT_WINDOW": (
+        "Pode exibir conteúdo sobre outros apps (permissão de sobreposição)."
+    ),
+    "android.permission.REQUEST_INSTALL_PACKAGES": (
+        "Pode solicitar a instalação de outros aplicativos."
+    ),
+    "android.permission.RECEIVE_BOOT_COMPLETED": (
+        "Pode iniciar ações após o aparelho reiniciar."
+    ),
+}
 
 
 def default_adb_path():
@@ -105,26 +116,88 @@ def parse_packages(output):
     return sorted(packages, key=str.casefold)
 
 
+def clean_named_packages(packages, labels):
+    return [
+        package
+        for package in packages
+        if "clean" in (labels.get(package) or package).casefold()
+    ]
+
+
+def parse_aapt_permissions(output):
+    if not re.search(r"(?im)^\s*package:\s+name=['\"]", output):
+        return None
+    permission_pattern = re.compile(
+        r"^uses-permission(?:-[^:]+)?:\s+name=['\"]([^'\"]+)['\"]",
+        re.IGNORECASE,
+    )
+    return sorted(
+        {
+            match.group(1)
+            for line in output.splitlines()
+            if (match := permission_pattern.match(line.strip()))
+        }
+    )
+
+
+def assess_adware_risk(permissions, is_system=None):
+    if permissions is None:
+        return "Não analisado", []
+
+    signals = [
+        description
+        for permission, description in ADWARE_PERMISSION_SIGNALS.items()
+        if permission in permissions
+    ]
+    if not signals:
+        return "Sem sinais (inconclusivo)", []
+    if is_system:
+        return "App do sistema — revisar com cautela", signals
+    if len(signals) > 1:
+        if is_system is None:
+            return "Origem desconhecida — revisar", signals
+        return "Sinais combinados — revisar", signals
+    return "Sinal isolado — inconclusivo", signals
+
+
 def parse_package_apk_info(output):
     paths = {}
     versions = {}
-    package_info_pattern = re.compile(
-        r"([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)(?:\s+versionCode:(\d+))?"
-    )
     for line in output.splitlines():
         value = line.strip()
         if not value.startswith("package:") or "=" not in value:
             continue
-        path, package_info = value[len("package:"):].rsplit("=", 1)
-        package_match = package_info_pattern.fullmatch(package_info)
-        if not path.lower().endswith(".apk") or not package_match:
+        path, package_info = value[len("package:"):].split("=", 1)
+        package_fields = package_info.split(None, 1)
+        if not package_fields:
             continue
-        package = package_match.group(1)
-        if package_match.group(2):
-            versions[package] = package_match.group(2)
-        if package not in paths or os.path.basename(path).casefold() == "base.apk":
+        package = package_fields[0]
+        if not path.lower().endswith(".apk") or not PACKAGE_PATTERN.fullmatch(package):
+            continue
+        version_match = re.search(r"(?:^|\s)versionCode[:=](\d+)(?:\s|$)", package_info)
+        if version_match:
+            versions[package] = version_match.group(1)
+        if (
+            package not in paths
+            or path.replace("\\", "/").rsplit("/", 1)[-1].casefold() == "base.apk"
+        ):
             paths[package] = path
     return paths, versions
+
+
+def parse_pm_path_output(output):
+    paths = [
+        line.strip()[len("package:"):].strip()
+        for line in output.splitlines()
+        if line.strip().startswith("package:")
+        and line.strip()[len("package:"):].strip().lower().endswith(".apk")
+    ]
+    if not paths:
+        return None
+    return next(
+        (path for path in paths if path.replace("\\", "/").rsplit("/", 1)[-1].casefold() == "base.apk"),
+        paths[0],
+    )
 
 
 def parse_package_apk_paths(output):
@@ -141,38 +214,50 @@ def default_app_label_cache_path():
 
 def load_app_label_cache(cache_path):
     if not cache_path:
-        return {}, {}, []
+        return {}, {}, {}, []
     try:
         with open(cache_path, "r", encoding="utf-8") as cache_file:
             data = json.load(cache_file)
     except FileNotFoundError:
-        return {}, {}, []
+        return {}, {}, {}, []
     except (OSError, ValueError) as error:
-        return {}, {}, ["O cache de nomes não pôde ser lido; os nomes serão extraídos novamente: {}".format(error)]
+        return {}, {}, {}, ["O cache de nomes não pôde ser lido; os nomes serão extraídos novamente: {}".format(error)]
 
     if (
         not isinstance(data, dict)
-        or data.get("version") not in (1, APP_LABEL_CACHE_VERSION)
+        or data.get("version") not in (1, 2, 3, APP_LABEL_CACHE_VERSION)
         or not isinstance(data.get("labels"), dict)
     ):
-        return {}, {}, ["O cache de nomes está inválido; ele será recriado."]
+        return {}, {}, {}, ["O cache de nomes está inválido; ele será recriado."]
     labels = {
         key: value
         for key, value in data["labels"].items()
         if isinstance(key, str) and isinstance(value, str) and value.strip()
     }
-    icons_data = data.get("icons", {}) if data.get("version") == APP_LABEL_CACHE_VERSION else {}
+    icons_data = data.get("icons", {}) if data.get("version") in (2, 3, APP_LABEL_CACHE_VERSION) else {}
     if not isinstance(icons_data, dict):
-        return labels, {}, ["O cache dos ícones está inválido; os ícones serão extraídos novamente."]
+        return labels, {}, {}, ["O cache dos ícones está inválido; os ícones serão extraídos novamente."]
     icons = {
         key: value
         for key, value in icons_data.items()
-        if isinstance(key, str) and isinstance(value, str)
+        if isinstance(key, str)
+        and isinstance(value, str)
+        and (value or data.get("version") == APP_LABEL_CACHE_VERSION)
     }
-    return labels, icons, []
+    permissions_data = data.get("permissions", {}) if data.get("version") in (3, APP_LABEL_CACHE_VERSION) else {}
+    if not isinstance(permissions_data, dict):
+        return labels, icons, {}, ["O cache de permissões está inválido; os dados serão extraídos novamente."]
+    permissions = {
+        key: value
+        for key, value in permissions_data.items()
+        if isinstance(key, str)
+        and isinstance(value, list)
+        and all(isinstance(permission, str) for permission in value)
+    }
+    return labels, icons, permissions, []
 
 
-def save_app_label_cache(cache_path, labels, icons):
+def save_app_label_cache(cache_path, labels, icons, permissions=None):
     if not cache_path:
         return None
 
@@ -191,7 +276,12 @@ def save_app_label_cache(cache_path, labels, icons):
         ) as cache_file:
             temporary_path = cache_file.name
             json.dump(
-                {"version": APP_LABEL_CACHE_VERSION, "labels": labels, "icons": icons},
+                {
+                    "version": APP_LABEL_CACHE_VERSION,
+                    "labels": labels,
+                    "icons": icons,
+                    "permissions": permissions or {},
+                },
                 cache_file,
                 ensure_ascii=False,
             )
@@ -253,7 +343,7 @@ def parse_aapt_icon_paths(output):
         match = icon_pattern.match(line.strip())
         if match:
             path = match.group(3).strip()
-            if path.lower().endswith((".png", ".webp")):
+            if path.lower().endswith((".png", ".webp", ".jpg", ".jpeg", ".gif", ".bmp")):
                 density = int(match.group(1) or 0)
                 icons.append((density, path))
     return [path for _density, path in sorted(icons, reverse=True)]
@@ -548,9 +638,11 @@ def read_app_labels(
     package_versions=None,
     cache_path=None,
     progress_callback=None,
+    permissions_callback=None,
 ):
     labels = {}
     missing = []
+    missing_icons = set()
     warnings = []
     completed = 0
     total = len(packages)
@@ -569,7 +661,7 @@ def read_app_labels(
 
     if cache_path is None:
         cache_path = default_app_label_cache_path()
-    cached_labels, cached_icons, cache_warnings = load_app_label_cache(cache_path)
+    cached_labels, cached_icons, cached_permissions, cache_warnings = load_app_label_cache(cache_path)
     warnings.extend(cache_warnings)
     package_versions = package_versions or {}
     cache_keys = {}
@@ -590,8 +682,12 @@ def read_app_labels(
         )
         cache_keys[package] = cache_key
         cached_label = cached_labels.get(cache_key)
-        if cached_label and cache_key in cached_icons:
+        if cached_label and cache_key in cached_icons and cache_key in cached_permissions:
             labels[package] = cached_label
+            if not cached_icons[cache_key]:
+                missing_icons.add(package)
+            if permissions_callback:
+                permissions_callback(package, cached_permissions[cache_key])
             report_progress(package, cached_label, cached_icons[cache_key] or None)
         else:
             unresolved.append((package, remote_path))
@@ -607,22 +703,22 @@ def read_app_labels(
                     timeout=120,
                 )
             except RuntimeError:
-                return package, None, None
+                return package, None, None, None
             if result.returncode != 0 or not os.path.isfile(apk_path):
-                return package, None, None
+                return package, None, None, None
             try:
                 aapt_output = run_aapt(aapt_path, apk_path)
             except RuntimeError:
-                return package, None, None
+                return package, None, None, None
             label = parse_aapt_label(aapt_output, locale)
             icon_data = read_aapt_icon(apk_path, aapt_output)
-            return package, label, icon_data
+            return package, label, icon_data, parse_aapt_permissions(aapt_output)
 
     if unresolved:
         with ThreadPoolExecutor(max_workers=min(3, len(unresolved))) as executor:
             futures = {executor.submit(read_one_label, item): item[0] for item in unresolved}
             for future in as_completed(futures):
-                package, label, icon_data = future.result()
+                package, label, icon_data, permissions = future.result()
                 cache_key = cache_keys[package]
                 label = label or cached_labels.get(cache_key)
                 if label:
@@ -631,6 +727,12 @@ def read_app_labels(
                 else:
                     missing.append(package)
                 cached_icons[cache_key] = icon_data or ""
+                if not icon_data:
+                    missing_icons.add(package)
+                if permissions is not None:
+                    cached_permissions[cache_key] = permissions
+                    if permissions_callback:
+                        permissions_callback(package, permissions)
                 report_progress(package, label, icon_data)
         if len(cached_labels) > 2000:
             retained_keys = set(list(cached_labels)[-2000:])
@@ -640,9 +742,23 @@ def read_app_labels(
             cached_icons = {
                 key: value for key, value in cached_icons.items() if key in retained_keys
             }
-        cache_warning = save_app_label_cache(cache_path, cached_labels, cached_icons)
+            cached_permissions = {
+                key: value for key, value in cached_permissions.items() if key in retained_keys
+            }
+        cache_warning = save_app_label_cache(
+            cache_path,
+            cached_labels,
+            cached_icons,
+            cached_permissions,
+        )
         if cache_warning:
             warnings.append(cache_warning)
+    if missing_icons:
+        warnings.append(
+            "{} app(s) sem ícone raster compatível; alguns ícones adaptativos do Android não puderam ser renderizados.".format(
+                len(missing_icons)
+            )
+        )
     return labels, missing, warnings
 
 
@@ -687,6 +803,7 @@ class AndroidCleaner:
         self.devices = {}
         self.app_labels = {}
         self.app_icons = {}
+        self.app_risks = {}
         self.scan_progress_text = tk.StringVar(value="")
         self.results = queue.Queue()
         self.busy = False
@@ -1016,6 +1133,30 @@ class AndroidCleaner:
             text_color=self.colors["text"],
         )
         self.browse_button.grid(row=0, column=5, padx=(10, 0))
+        self.adware_help_button = ctk.CTkButton(
+            connection_content,
+            text="Anúncios bloqueando?",
+            command=self.show_adware_recovery_guide,
+            width=180,
+            height=34,
+            corner_radius=10,
+            fg_color=self.colors["input"],
+            hover_color="#4b4b4b",
+            text_color=self.colors["text"],
+        )
+        self.adware_help_button.grid(
+            row=1,
+            column=0,
+            columnspan=2,
+            sticky="w",
+            pady=(10, 0),
+        )
+        ctk.CTkLabel(
+            connection_content,
+            text="Veja como usar o Modo de segurança para remover apps de terceiros.",
+            font=("Segoe UI", 9),
+            text_color=self.colors["muted"],
+        ).grid(row=1, column=2, columnspan=4, sticky="w", padx=(10, 0), pady=(10, 0))
 
         list_card = ctk.CTkFrame(
             main,
@@ -1038,7 +1179,7 @@ class AndroidCleaner:
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(
             list_header,
-            text="Ordem combinada por uso, avisos ativos e bateria. Nome lido do APK; pacote aparece na confirmação de remoção. Não é diagnóstico de malware.",
+            text="Triagem local por permissões: sinais não confirmam adware nem garantem que um app seja seguro.",
             font=("Segoe UI", 10),
             text_color=self.colors["muted"],
         ).grid(row=1, column=0, sticky="w", pady=(3, 0))
@@ -1078,7 +1219,7 @@ class AndroidCleaner:
         tree_host.rowconfigure(0, weight=1)
         self.app_list = ttk.Treeview(
             tree_host,
-            columns=("usage", "notifications", "battery"),
+            columns=("usage", "notifications", "battery", "risk"),
             show="tree headings",
             selectmode="extended",
             height=12,
@@ -1087,10 +1228,13 @@ class AndroidCleaner:
         self.app_list.heading("usage", text="USO (MIN)", anchor="e")
         self.app_list.heading("notifications", text="AVISOS ATIVOS", anchor="e")
         self.app_list.heading("battery", text="BATERIA (mAh)", anchor="e")
+        self.app_list.heading("risk", text="TRIAGEM", anchor="w")
         self.app_list.column("#0", anchor="w", width=620, minwidth=280, stretch=True)
         self.app_list.column("usage", anchor="e", width=110, minwidth=90, stretch=False)
         self.app_list.column("notifications", anchor="e", width=130, minwidth=110, stretch=False)
         self.app_list.column("battery", anchor="e", width=125, minwidth=110, stretch=False)
+        self.app_list.column("risk", anchor="w", width=190, minwidth=160, stretch=False)
+        self.app_list.tag_configure("adware_suspect", foreground=self.colors["danger"])
         self.app_list.grid(row=0, column=0, sticky="nsew")
         scrollbar = ttk.Scrollbar(tree_host, orient="vertical", command=self.app_list.yview)
         scrollbar.grid(row=0, column=1, sticky="ns")
@@ -1122,6 +1266,18 @@ class AndroidCleaner:
             text_color=self.colors["text"],
         )
         self.clear_selection_button.pack(side="left", padx=8)
+        self.risk_details_button = ctk.CTkButton(
+            list_actions,
+            text="Sinais de risco",
+            command=self.show_risk_details,
+            width=140,
+            height=36,
+            corner_radius=10,
+            fg_color=self.colors["input"],
+            hover_color="#4b4b4b",
+            text_color=self.colors["text"],
+        )
+        self.risk_details_button.pack(side="right", padx=(8, 0))
         self.remove_button = ctk.CTkButton(
             list_actions,
             text="Remover selecionados",
@@ -1169,6 +1325,10 @@ class AndroidCleaner:
         self.select_all_button.configure(state=state)
         self.clear_selection_button.configure(state=state)
         self.remove_button.configure(state=state)
+        self.risk_details_button.configure(state=state)
+        self.adware_help_button.configure(
+            state="disabled" if self.busy else "normal"
+        )
         if enabled:
             self.app_list.state(["!disabled"])
         else:
@@ -1328,6 +1488,30 @@ class AndroidCleaner:
             self.adb_path.set(path)
             self.refresh_devices()
 
+    def show_adware_recovery_guide(self):
+        messagebox.showinfo(
+            "Anúncios bloqueando o celular?",
+            (
+                "O Modo de segurança desativa temporariamente apps instalados por você "
+                "e pode liberar a tela para remover o app que mostra os anúncios.\n\n"
+                "1. Tente abrir o menu de energia do celular. Toque e segure "
+                "'Desligar' até aparecer a opção de reiniciar em Modo de segurança; "
+                "confirme.\n\n"
+                "2. Se os anúncios impedirem isso, desligue o aparelho. Ligue-o e, "
+                "quando aparecer o logotipo, mantenha Volume para baixo pressionado "
+                "até a tela inicial. O método pode variar por fabricante.\n\n"
+                "3. No Modo de segurança, abra Configurações > Aplicativos. Revise "
+                "apps instalados recentemente e desinstale somente o que reconhecer "
+                "como indesejado. Para anúncios sobre outros apps, revise também "
+                "Acesso especial > Exibir sobre outros apps.\n\n"
+                "4. Reinicie normalmente para sair do Modo de segurança. Isso não "
+                "apaga seus dados. Não escolha opções de redefinição de fábrica.\n\n"
+                "A Depuração USB não pode ser ativada remotamente: o Android exige "
+                "que você a habilite e autorize este computador no próprio celular."
+            ),
+            parent=self.root,
+        )
+
     def _device_changed(self, _event=None):
         serial = self.device.get()
         if serial and self.devices.get(serial) != "device":
@@ -1427,6 +1611,10 @@ class AndroidCleaner:
             warnings = []
             available = []
             labels = {}
+            scan_permissions = {}
+
+            def report_permissions(package, permissions):
+                scan_permissions[package] = permissions
 
             def report_package_progress(completed, total, package, label, icon_data):
                 self.results.put(
@@ -1453,40 +1641,101 @@ class AndroidCleaner:
                     )
                 if apk_path_error:
                     warnings.append(apk_path_error)
+                    apk_path_output = ""
+                package_paths, package_versions = parse_package_apk_info(apk_path_output)
+                unresolved_paths = [
+                    package for package in packages if package not in package_paths
+                ]
+                path_failures = []
+
+                def read_package_path(package):
+                    output, error = run_optional_adb(
+                        adb_path,
+                        serial,
+                        ["shell", "pm", "path", package],
+                        "Caminho do APK",
+                        timeout=15,
+                    )
+                    return package, parse_pm_path_output(output or ""), error
+
+                if unresolved_paths:
+                    with ThreadPoolExecutor(
+                        max_workers=min(4, len(unresolved_paths))
+                    ) as executor:
+                        futures = {
+                            executor.submit(read_package_path, package): package
+                            for package in unresolved_paths
+                        }
+                        for future in as_completed(futures):
+                            package, apk_path, path_error = future.result()
+                            if apk_path:
+                                package_paths[package] = apk_path
+                            elif path_error:
+                                path_failures.append(path_error)
+
+                unresolved_paths = [
+                    package for package in packages if package not in package_paths
+                ]
+                if unresolved_paths:
+                    warning = (
+                        "O Android não informou o caminho do APK de {} app(s); "
+                        "não foi possível ler nomes, ícones e permissões desses apps.".format(
+                            len(unresolved_paths)
+                        )
+                    )
+                    if path_failures:
+                        warning += " Primeiro erro: " + path_failures[0]
+                    warnings.append(warning)
+
+                if not package_paths:
                     for completed, package in enumerate(packages, 1):
                         report_package_progress(completed, len(packages), package, None, None)
                 else:
-                    package_paths, package_versions = parse_package_apk_info(apk_path_output)
-                    if not package_paths:
-                        warnings.append("O Android não informou caminhos de APK; nomes de pacote serão usados.")
-                        for completed, package in enumerate(packages, 1):
-                            report_package_progress(completed, len(packages), package, None, None)
-                    else:
-                        locale_output, _locale_error = run_optional_adb(
-                            adb_path,
-                            serial,
-                            ["shell", "getprop", "persist.sys.locale"],
-                            "Idioma do Android",
-                            timeout=10,
-                        )
-                        locale = locale_output.strip() if locale_output else ""
-                        labels, missing_labels, label_warnings = read_app_labels(
-                            adb_path,
-                            serial,
-                            self.aapt_path,
-                            package_paths,
-                            packages,
-                            locale,
-                            package_versions,
-                            progress_callback=report_package_progress,
-                        )
-                        warnings.extend(label_warnings)
-                        if missing_labels:
-                            warnings.append(
-                                "O nome legível de {} app(s) não pôde ser extraído; o pacote será exibido nesses casos.".format(
-                                    len(missing_labels)
-                                )
+                    locale_output, _locale_error = run_optional_adb(
+                        adb_path,
+                        serial,
+                        ["shell", "getprop", "persist.sys.locale"],
+                        "Idioma do Android",
+                        timeout=10,
+                    )
+                    locale = locale_output.strip() if locale_output else ""
+                    labels, missing_labels, label_warnings = read_app_labels(
+                        adb_path,
+                        serial,
+                        self.aapt_path,
+                        package_paths,
+                        packages,
+                        locale,
+                        package_versions,
+                        progress_callback=report_package_progress,
+                        permissions_callback=report_permissions,
+                    )
+                    warnings.extend(label_warnings)
+                    if missing_labels:
+                        warnings.append(
+                            "O nome legível de {} app(s) não pôde ser extraído; o pacote será exibido nesses casos.".format(
+                                len(missing_labels)
                             )
+                        )
+
+            system_output, system_error = run_optional_adb(
+                adb_path,
+                serial,
+                ["shell", "pm", "list", "packages", "-s"],
+                "Lista de apps do sistema",
+            )
+            parsed_system_packages = (
+                parse_packages(system_output)
+                if system_output and not system_error
+                else []
+            )
+            system_packages = (
+                set(parsed_system_packages) if parsed_system_packages else None
+            )
+            if system_packages is None:
+                warnings.append(
+                    "Não foi possível distinguir os apps nativos; a triagem não os destacará como suspeitos."
+                )
 
             self.results.put(("scan_phase", "Coletando métricas de uso e bateria..."))
             package_uids = {}
@@ -1543,6 +1792,7 @@ class AndroidCleaner:
                     available.append(name)
 
             metrics = {}
+            risks = {}
             for package in packages:
                 metrics[package] = {
                     "usage": parsed_metrics["usage"].get(package, 0)
@@ -1555,11 +1805,21 @@ class AndroidCleaner:
                     if parsed_metrics["battery"] is not None
                     else None,
                 }
+                is_system = (
+                    package in system_packages
+                    if system_packages is not None
+                    else None
+                )
+                risks[package] = assess_adware_risk(
+                    scan_permissions.get(package),
+                    is_system,
+                )
 
             return {
                 "packages": packages,
                 "labels": labels,
                 "metrics": metrics,
+                "risks": risks,
                 "available": available,
                 "warnings": warnings,
             }
@@ -1570,6 +1830,7 @@ class AndroidCleaner:
         self.app_list.delete(*self.app_list.get_children())
         self.app_labels = {}
         self.app_icons = {}
+        self.app_risks = {}
         self.app_count.set("Preparando análise...")
         self.scan_progress_text.set("Localizando aplicativos...")
         self.scan_progress.set(0)
@@ -1583,7 +1844,7 @@ class AndroidCleaner:
                 "end",
                 iid=package,
                 text=package,
-                values=("...", "...", "..."),
+                values=("...", "...", "...", "Analisando..."),
             )
         self.app_count.set("0 / {} apps".format(len(packages)))
         self.scan_progress_text.set("Carregando nomes e ícones...")
@@ -1629,6 +1890,7 @@ class AndroidCleaner:
             return
         packages = scan_result["packages"]
         self.app_labels = scan_result["labels"]
+        self.app_risks = scan_result.get("risks", {})
         metrics = scan_result["metrics"]
         available = scan_result["available"]
         self.app_list.delete(*self.app_list.get_children())
@@ -1637,10 +1899,15 @@ class AndroidCleaner:
             usage = app_metrics["usage"]
             notifications = app_metrics["notifications"]
             battery = app_metrics["battery"]
+            risk, _signals = self.app_risks.get(
+                package,
+                assess_adware_risk(None),
+            )
             values = (
                 self._format_usage(usage) if usage is not None else "N/D",
                 str(notifications) if notifications is not None else "N/D",
                 self._format_battery(battery) if battery is not None else "N/D",
+                risk,
             )
             self.app_list.insert(
                 "",
@@ -1649,6 +1916,9 @@ class AndroidCleaner:
                 text=self.app_labels.get(package, package),
                 image=self.app_icons.get(package, ""),
                 values=values,
+                tags=("adware_suspect",)
+                if risk == "Sinais combinados — revisar"
+                else (),
             )
         self.app_count.set("{} aplicativo(s)".format(len(packages)))
         self._finish_scan_progress()
@@ -1664,6 +1934,12 @@ class AndroidCleaner:
                 "{} apps ordenados por destaque relativo em uso, notificações ativas e bateria estimada. "
                 "As notificações são as ativas agora; a lista não é um diagnóstico de malware.".format(len(packages))
             )
+        matches = clean_named_packages(packages, self.app_labels)
+        if matches:
+            self.status.set(
+                "{} app(s) com 'clean' no nome serão desinstalados automaticamente.".format(len(matches))
+            )
+            self._remove_packages(matches, automatic=True)
 
     @staticmethod
     def _format_usage(milliseconds):
@@ -1683,6 +1959,37 @@ class AndroidCleaner:
     def clear_selection(self):
         self.app_list.selection_remove(self.app_list.selection())
 
+    def show_risk_details(self):
+        selected = list(self.app_list.selection())
+        if len(selected) != 1:
+            messagebox.showinfo(
+                "Sinais de risco",
+                "Selecione exatamente um aplicativo para ver os sinais encontrados.",
+                parent=self.root,
+            )
+            return
+
+        package = selected[0]
+        risk, signals = self.app_risks.get(package, assess_adware_risk(None))
+        details = "{}\nPacote: {}\nResultado: {}".format(
+            self.app_labels.get(package, package),
+            package,
+            risk,
+        )
+        if signals:
+            details += "\n\n" + "\n".join("- " + signal for signal in signals)
+        elif risk.startswith("Sem sinais"):
+            details += "\n\nNenhuma das permissões observadas nesta triagem foi encontrada."
+        else:
+            details += "\n\nNão foi possível obter permissões suficientes para a triagem."
+        details += (
+            "\n\nA análise é local e considera apenas permissões declaradas no APK. "
+            "Permissões comuns isoladas não bastam para destacar um app em vermelho; "
+            "apps identificados como sistema recebem análise conservadora. Isso não "
+            "confirma adware nem substitui o Play Protect ou uma análise especializada."
+        )
+        messagebox.showinfo("Sinais de risco — triagem local", details, parent=self.root)
+
     def remove_selected(self):
         if not self.access_token:
             messagebox.showinfo("Acesso necessário", "Entre na plataforma para validar o módulo.", parent=self.root)
@@ -1695,6 +2002,13 @@ class AndroidCleaner:
         if not self.confirm_removal(selected):
             return
 
+        self._remove_packages(selected)
+
+    def _remove_packages(self, packages, automatic=False):
+        if not self.access_token:
+            messagebox.showinfo("Acesso necessário", "Entre na plataforma para validar o módulo.", parent=self.root)
+            return
+
         adb_path = self.adb_path.get().strip()
         serial = self.device.get().strip()
         server = self.server.get().strip()
@@ -1704,7 +2018,7 @@ class AndroidCleaner:
         def work():
             results = []
             access_error = ""
-            for package in selected:
+            for package in packages:
                 try:
                     require_module_access(server, token, device_id)
                 except RuntimeError as error:
@@ -1715,9 +2029,14 @@ class AndroidCleaner:
                 output = (result.stdout or result.stderr).strip()
                 success = result.returncode == 0 and "Success" in output
                 results.append((package, success, output or "O ADB não informou o resultado."))
-            return results, access_error
+            return results, access_error, automatic
 
-        self._start_task("Desinstalando apps selecionados...", work, self._removal_finished)
+        status = (
+            "Desinstalando apps encontrados automaticamente..."
+            if automatic
+            else "Desinstalando apps selecionados..."
+        )
+        self._start_task(status, work, self._removal_finished)
 
     def confirm_removal(self, packages):
         dialog = ctk.CTkToplevel(self.root)
@@ -1802,21 +2121,39 @@ class AndroidCleaner:
             messagebox.showerror("Erro na remoção", error, parent=self.root)
             return
 
-        results, access_error = results
+        results, access_error, automatic = results
         succeeded = sum(1 for _package, success, _output in results if success)
+        removed_names = [
+            "{} ({})".format(self.app_labels.get(package, package), package)
+            for package, success, _output in results
+            if success
+        ]
         details = "\n".join(
             "{} ({}): {}".format(self.app_labels.get(package, package), package, output)
             for package, success, output in results
             if not success
         )
         summary = "{} de {} app(s) removido(s).".format(succeeded, len(results))
+        if automatic and removed_names:
+            summary += "\n\nApps removidos automaticamente:\n" + "\n".join(
+                "- " + name for name in removed_names
+            )
         if access_error:
             summary += "\n\nProcesso interrompido: " + access_error
         if details:
             summary += "\n\nFalhas:\n" + details
         self.status.set(summary)
-        messagebox.showinfo("Resultado", summary, parent=self.root)
-        if succeeded:
+        messagebox.showinfo(
+            "Remoção automática" if automatic else "Resultado",
+            summary,
+            parent=self.root,
+        )
+        if automatic and succeeded:
+            for package, success, _output in results:
+                if success:
+                    self.app_list.delete(package)
+            self.app_count.set("{} aplicativo(s)".format(len(self.app_list.get_children())))
+        elif succeeded:
             self.scan_packages()
 
     def _start_task(self, status, work, callback):

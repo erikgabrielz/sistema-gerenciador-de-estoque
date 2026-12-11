@@ -2,7 +2,20 @@
 setlocal
 cd /d "%~dp0"
 
-python -m pip install -r requirements-build.txt
+set "PYTHON="
+py -3.14 -c "import sys" >nul 2>nul
+if not errorlevel 1 set "PYTHON=py -3.14"
+if not defined PYTHON (
+    py -3.12 -c "import sys" >nul 2>nul
+    if not errorlevel 1 set "PYTHON=py -3.12"
+)
+
+if not defined PYTHON (
+    echo Python 3.12 ou 3.14 nao foi encontrado. Instale uma dessas versoes e tente novamente.
+    exit /b 1
+)
+
+%PYTHON% -m pip install -r requirements-build.txt
 if errorlevel 1 exit /b 1
 
 if not exist "platform-tools\adb.exe" (
@@ -19,7 +32,7 @@ if not exist "platform-tools\adb.exe" (
 powershell -NoProfile -ExecutionPolicy Bypass -File "prepare_aapt.ps1"
 if errorlevel 1 exit /b 1
 
-python -m PyInstaller --clean --noconfirm --onefile --windowed --name AssistenteLimpezaAndroid ^
+%PYTHON% -m PyInstaller --clean --noconfirm --onefile --windowed --name AssistenteLimpezaAndroid ^
     --collect-all customtkinter ^
     --add-binary "platform-tools\adb.exe;platform-tools" ^
     --add-binary "platform-tools\AdbWinApi.dll;platform-tools" ^

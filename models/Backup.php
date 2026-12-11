@@ -3,10 +3,18 @@
     // Gera uma cópia do banco de dados em SQL (Configurações > Backup)
     class Backup extends Model{
 
-        // Pasta dos backups automáticos: FORA do site (ex.: C:\xampp\backups), para ninguém baixar pela internet
+        // Em produção, a pasta fica no document root, mas é bloqueada pelo .htaccess local.
         public static function dir(){
             $custom = getenv("MANUTENCAOPRO_BACKUP_DIR");
-            return $custom ?: dirname(__DIR__, 2).DIRECTORY_SEPARATOR."backups";
+            if($custom !== false && $custom !== ""){
+                return $custom;
+            }
+
+            if(defined("ENVIRONMENT") && ENVIRONMENT === "production"){
+                return dirname(__DIR__).DIRECTORY_SEPARATOR."backups";
+            }
+
+            return dirname(__DIR__, 2).DIRECTORY_SEPARATOR."backups";
         }
 
         public static function statusFile(){
@@ -18,6 +26,12 @@
             $dir = self::dir();
             if(!is_dir($dir) && !@mkdir($dir, 0700, true)){
                 throw new RuntimeException("Não foi possível criar a pasta ".$dir);
+            }
+
+            $accessRules = "<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n"
+                ."<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n";
+            if(file_put_contents($dir.DIRECTORY_SEPARATOR.".htaccess", $accessRules, LOCK_EX) === false){
+                throw new RuntimeException("Não foi possível proteger a pasta de backups contra acesso pela web.");
             }
 
             $file = $dir.DIRECTORY_SEPARATOR."backup-".date("Y-m-d-His").".sql.gz";

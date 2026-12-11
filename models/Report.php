@@ -26,7 +26,8 @@
                 return "FROM stock WHERE user_created = :user AND ".$f("branch_id");
             }, $sql);
             $sql = preg_replace_callback("/\b(s\.)?user_sale = :user\b/", function($m) use ($f){
-                return $m[0]." AND ".$m[1]."stock_id IN (SELECT id FROM stock WHERE ".$f("branch_id").")";
+                $alias = $m[1] ?? "";
+                return $m[0]." AND ".$alias."stock_id IN (SELECT id FROM stock WHERE ".$f("branch_id").")";
             }, $sql);
             return $sql;
         }
