@@ -618,6 +618,12 @@
                 exit();
             }
 
+            // Configurações de módulo só existem com o módulo ativo
+            $sectionModules = ["mensagens" => "whatsapp", "pagamentos" => "financeiro"];
+            if(isset($sectionModules[$name])){
+                Module::require($sectionModules[$name]);
+            }
+
             $setting = new Setting();
             $data['store'] = $setting->getAll($_SESSION['id']);
             $data['title'] = $title." - ".APP_NAME;
@@ -632,6 +638,11 @@
             }
 
             Access::require("config_loja", "/configuracoes");
+
+            $sectionModules = ["mensagens" => "whatsapp", "pagamentos" => "financeiro"];
+            if(isset($sectionModules[$section])){
+                Module::require($sectionModules[$section]);
+            }
 
             $sections = [
                 "os" => [

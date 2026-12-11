@@ -34,18 +34,9 @@
     }
 ?>
 <nav class="settings-nav" aria-label="Seções das configurações">
-    <?php $navModules = ["whatsapp" => "whatsapp", "mensagens" => "whatsapp", "filiais" => "filiais", "pagamentos" => "financeiro"]; ?>
+    <?php $navModules = ["whatsapp" => "whatsapp", "mensagens" => "whatsapp", "filiais" => "filiais", "pagamentos" => "financeiro"]; // configurações que pertencem a um módulo ?>
     <?php foreach($settingsMenu as $key => $item): ?>
-        <?php if(isset($navModules[$key]) && !Module::has($navModules[$key])): ?>
-            <span class="settings-link settings-locked" aria-disabled="true" title="<?php echo htmlspecialchars("Módulo ".Module::NAMES[$navModules[$key]]." não está ativo"); ?>">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?php echo $item[3]; ?></svg>
-                <span>
-                    <strong><?php echo $item[1]; ?> 🔒</strong>
-                    <small>Módulo não ativo</small>
-                </span>
-            </span>
-            <?php continue; ?>
-        <?php endif; ?>
+        <?php if(isset($navModules[$key]) && !Module::has($navModules[$key])) continue; // só aparece com o módulo ativo ?>
         <a class="settings-link <?php echo $settingsActive == $key ? "active" : ""; ?>" href="<?php echo $item[0]; ?>">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?php echo $item[3]; ?></svg>
             <span>

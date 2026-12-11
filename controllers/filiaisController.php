@@ -19,6 +19,7 @@
         public function index(){
             $this->login();
             Access::require("filiais", "/configuracoes");
+            Module::require("filiais");
 
             $model = new Branch();
             $data['branches'] = $model->forStore($_SESSION['id']);
@@ -33,6 +34,7 @@
         public function salvar($id = ""){
             $this->login();
             Access::require("filiais", "/configuracoes");
+            Module::require("filiais");
             $this->checkPost("/filiais");
 
             $get = function($k, $max){ return mb_substr(trim(preg_replace("/\s+/", " ", (string) ($_POST[$k] ?? ""))), 0, $max); };
@@ -64,6 +66,7 @@
         public function situacao($id = ""){
             $this->login();
             Access::require("filiais", "/configuracoes");
+            Module::require("filiais");
             $this->checkPost("/filiais");
 
             $model = new Branch();
