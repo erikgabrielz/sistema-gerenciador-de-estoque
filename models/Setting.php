@@ -37,6 +37,7 @@
             "saas_whatsapp" => "",
             "saas_signup_open" => "1",
             "partner_code" => "",
+            "antivirus_swap_requested" => "",
             "saas_company_name" => "",
             "saas_company_doc" => "",
             "saas_company_email" => "",

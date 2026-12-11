@@ -105,7 +105,12 @@
             }
 
             if($status == 401){
-                $data['error'] = "Token do servidor do WhatsApp incorreto.";
+                // Ex.: o serviço foi aberto em outro computador e gerou um token novo
+                return ["ok" => false, "offline" => true, "error" => "O token do servidor do WhatsApp não confere. Se o serviço mudou de computador, copie o token que aparece na janela do serviço e cole em Configurações > WhatsApp > Servidor do WhatsApp (conta do administrador)."];
+            }
+
+            if($status >= 400 && !isset($data['status'])){
+                return ["ok" => false, "offline" => true, "error" => "O serviço do WhatsApp respondeu com erro (".$status."): ".($data['error'] ?? "sem detalhes")."."];
             }
 
             return $data;

@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/tracking.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/variables.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/tracking.css"); ?>">
 </head>
 <body>
     <?php
@@ -93,10 +93,10 @@
                         <p class="budget-price">R$ <?php echo number_format($order['price'], 2, ",", "."); ?></p>
 
                         <form method="POST" action="/acompanhar/responder/<?php echo $e($order['tracking_code']); ?>" class="budget-actions">
-                            <button class="button budget-approve" type="submit" name="decision" value="aprovar">Aprovar orçamento</button>
+                            <a class="button budget-approve" href="/acompanhar/os/<?php echo $e($order['tracking_code']); ?>?aprovar=1#assinar">Aprovar orçamento</a>
                             <button class="button budget-refuse" type="submit" name="decision" value="recusar" onclick="return confirm('Recusar o orçamento? A loja vai combinar com você a retirada do aparelho.')">Recusar</button>
                         </form>
-                        <p class="tracking-footer">Ao aprovar, você autoriza a loja a realizar o serviço pelo valor acima.</p>
+                        <p class="tracking-footer">Ao aprovar, você confere a O.S e assina pelo celular, autorizando a loja a realizar o serviço pelo valor acima.</p>
                     </div>
 
                 <?php elseif($status == "cancelada"): ?>
@@ -226,5 +226,6 @@
             </script>
         <?php endif; ?>
     </main>
+<script src="<?php echo Asset::url("/assets/js/cookies.js"); ?>"></script>
 </body>
 </html>

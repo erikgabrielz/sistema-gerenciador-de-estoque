@@ -115,6 +115,7 @@
         public function liberarComputador($store = ""){
             $this->guard(true);
             $removed = (new ModuleAccess())->releaseDevice((int) $store);
+            (new Setting())->save((int) $store, ["antivirus_swap_requested" => ""]);
             AdminNotice::send((int) $store, "antivirus", "dispositivo", "App de remoção de vírus: computador desvinculado".($removed ? "" : " (nenhum estava vinculado)"));
             $this->flash("success", $removed ? "Computador desvinculado. A loja pode entrar no app em outro PC." : "Nenhum computador estava vinculado.", "/admin/loja/".(int) $store);
         }

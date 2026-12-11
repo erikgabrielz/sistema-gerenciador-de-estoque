@@ -57,8 +57,8 @@
 
                 $take = $this->connect->prepare("UPDATE stock SET quantity = quantity - :qty WHERE id = :id AND user_created = :store AND quantity >= :min AND ".Branch::sqlCurrent("branch_id"));
                 $info = $this->connect->prepare("
-                    SELECT s.price, TRIM(CONCAT(c.category, ' ', p.product, ' ', b.brand)) AS description
-                    FROM stock s INNER JOIN categories c ON c.id = s.category INNER JOIN products p ON p.id = s.product INNER JOIN brands b ON b.id = s.brand
+                    SELECT s.price, TRIM(CONCAT_WS(' ', c.category, p.product, b.brand)) AS description
+                    FROM stock s LEFT JOIN categories c ON c.id = s.category LEFT JOIN products p ON p.id = s.product LEFT JOIN brands b ON b.id = s.brand
                     WHERE s.id = :id
                 ");
 

@@ -1,9 +1,12 @@
 async function readStockResponse(response) {
     let data;
+    const text = await response.text();
     try {
-        data = await response.json();
+        data = JSON.parse(text);
     } catch {
-        throw new Error(`Resposta inválida do servidor (HTTP ${response.status}).`);
+        // Mostra o começo da resposta (ex.: aviso do PHP) para facilitar achar o problema
+        const preview = text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+        throw new Error(preview ? `Resposta inválida do servidor (HTTP ${response.status}): ${preview}` : `O servidor não respondeu nada (HTTP ${response.status}). Provavelmente um erro do PHP: confira se todos os arquivos novos foram enviados.`);
     }
 
     if (!response.ok) {
@@ -53,20 +56,29 @@ if (document.getElementById("stock-filter")) {
         const stockState = (item) => item.quantity <= 0 ? "out" : (item.quantity <= minimum(item) ? "low" : "ok");
         const salePrice = (item) => item.sale_price !== null && item.sale_price !== undefined ? Number(item.sale_price) : null;
 
+        // Itens da própria loja x itens que empresas parceiras liberaram (só leitura)
+        const own = data.filter(item => !item.partner);
+        const partners = data.filter(item => item.partner);
+
         const updateCounters = () => {
             document.getElementById("count-all").textContent = data.length;
-            document.getElementById("count-available").textContent = data.filter(item => item.quantity > 0).length;
-            document.getElementById("count-out").textContent = data.filter(item => item.quantity <= 0).length;
+            document.getElementById("count-available").textContent = data.filter(item => item.partner || item.quantity > 0).length;
+            document.getElementById("count-out").textContent = own.filter(item => item.quantity <= 0).length;
             const low = document.getElementById("count-low");
-            if (low) low.textContent = data.filter(item => stockState(item) == "low").length;
+            if (low) low.textContent = own.filter(item => stockState(item) == "low").length;
+            const partnerChip = document.getElementById("count-partner");
+            if (partnerChip) {
+                partnerChip.textContent = partners.length;
+                partnerChip.closest(".chip").hidden = partners.length == 0;
+            }
 
             if (document.getElementById("kpi-items")) {
-                const units = data.reduce((total, item) => total + Number(item.quantity), 0);
-                const value = data.reduce((total, item) => total + Math.max(0, Number(item.quantity)) * Number(item.price), 0);
-                const out = data.filter(item => item.quantity <= 0).length;
-                const lowCount = data.filter(item => stockState(item) == "low").length;
+                const units = own.reduce((total, item) => total + Number(item.quantity), 0);
+                const value = own.reduce((total, item) => total + Math.max(0, Number(item.quantity)) * Number(item.price), 0);
+                const out = own.filter(item => item.quantity <= 0).length;
+                const lowCount = own.filter(item => stockState(item) == "low").length;
 
-                document.getElementById("kpi-items").textContent = data.length;
+                document.getElementById("kpi-items").textContent = own.length;
                 document.getElementById("kpi-units").textContent = units;
                 document.getElementById("kpi-value").textContent = money(value);
                 document.getElementById("kpi-out").textContent = out;
@@ -81,6 +93,7 @@ if (document.getElementById("stock-filter")) {
             }
 
             items.innerHTML = list.map(item => {
+                if (item.partner) return partnerCard(item);
                 const state = stockState(item);
                 const tags = [
                     `<span class="tag">${escape(item.brand)}</span>`,
@@ -117,17 +130,48 @@ if (document.getElementById("stock-filter")) {
             }).join("");
         };
 
+        // Item do estoque de uma empresa parceira: só consulta, com a empresa em destaque
+        const partnerCard = (item) => {
+            const tags = [
+                `<span class="tag tag-partner" title="Estoque liberado por esta empresa">Estoque de ${escape(item.partner_name)}</span>`,
+                item.branch_name ? `<span class="tag tag-soft">${escape(item.branch_name)}</span>` : "",
+                relevant(item.brand) ? `<span class="tag">${escape(item.brand)}</span>` : "",
+                relevant(item.type) ? `<span class="tag">${escape(item.type)}</span>` : "",
+                relevant(item.extra) ? `<span class="tag">${escape(item.extra)}</span>` : ""
+            ].join("");
+            const phone = String(item.partner_phone || "").replace(/\D/g, "");
+            const text = encodeURIComponent(`Olá! Vi no estoque compartilhado: ${item.category} ${item.product} ${item.brand || ""}. Ainda tem disponível?`.replace(/\s+/g, " "));
+            return `
+            <div class="stock-card stock-partner">
+                <div class="stock-info">
+                    <h3>${escape(item.category)} ${escape(item.product)}</h3>
+                    <p class="order-tags">${tags}</p>
+                </div>
+                <div class="stock-numbers">
+                    <span class="stock-qty">${item.quantity !== null && item.quantity !== undefined ? `${item.quantity} un.` : "disponível"}</span>
+                    <strong title="Preço de venda do parceiro">${salePrice(item) !== null ? money(salePrice(item)) : `<span class="details-muted">preço a consultar</span>`}</strong>
+                    <small class="stock-cost">só consulta</small>
+                </div>
+                ${logged ? `
+                <div class="stock-actions">
+                    ${phone ? `<a class="button button-secondary stock-sell" target="_blank" rel="noopener" href="https://wa.me/${phone.length <= 11 ? "55" + phone : phone}?text=${text}" title="Falar com ${escape(item.partner_name)} no WhatsApp">Pedir</a>` : `<a class="button button-secondary stock-sell" href="${BASE_URL}/parcerias/estoque/${item.partner}" title="Ver o estoque desta empresa">Ver</a>`}
+                </div>` : ""}
+            </div>`;
+        };
+
         const applyFilters = () => {
             const terms = searchInput.value.toLowerCase().split(" ").filter(term => term.trim() !== "");
 
             const filtered = data.filter(item => {
-                const text = `${item.category} ${item.product} ${item.brand} ${item.extra} ${item.type} ${item.supplier}`.toLowerCase();
+                const text = `${item.category} ${item.product} ${item.brand} ${item.extra} ${item.type} ${item.supplier || ""} ${item.partner_name || ""} ${item.branch_name || ""}`.toLowerCase();
                 const matchesSearch = terms.every(term => text.includes(term));
-                const state = stockState(item);
+                const state = item.partner ? "partner" : stockState(item);
                 const matchesFilter = currentFilter === ""
-                    || (currentFilter == "available" && item.quantity > 0)
+                    || (currentFilter == "available" && (item.partner || item.quantity > 0))
                     || (currentFilter == "low" && state == "low")
-                    || (currentFilter == "out" && state == "out");
+                    || (currentFilter == "out" && state == "out")
+                    || (currentFilter == "partner" && item.partner)
+                    || (currentFilter == "own" && !item.partner);
 
                 return matchesSearch && matchesFilter;
             });
@@ -184,77 +228,6 @@ if (document.getElementById("stock-filter")) {
     });
 }
 
-if (document.getElementById("partner-stock-section")) {
-    const section = document.getElementById("partner-stock-section");
-    const container = document.getElementById("partner-stock-items");
-
-    fetch(`${BASE_URL}/home/getPartnerStock`, {
-        headers: {
-            'Accept': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-        }
-    })
-    .then(readStockResponse)
-    .then(data => {
-        if (!Array.isArray(data?.partners)) {
-            throw new Error(data?.message || "Formato de resposta inesperado.");
-        }
-
-        if (data.partners.length === 0) {
-            section.hidden = true;
-            return;
-        }
-
-        const { escape, money } = modalUtils;
-        container.innerHTML = data.partners.map(partner => {
-            const items = Array.isArray(partner.items) ? partner.items : [];
-            const itemCards = items.map(item => {
-                const tags = [item.brand, item.type, item.extra]
-                    .filter(value => value && !/^n.{1,3}o se aplica$/i.test(String(value).trim()))
-                    .map(value => `<span class="tag">${escape(value)}</span>`)
-                    .join("");
-                const quantity = item.quantity === null || item.quantity === ""
-                    ? "Disponível"
-                    : `${Number(item.quantity)} un.`;
-                const price = item.sale_price === null || item.sale_price === ""
-                    ? "Preço não compartilhado"
-                    : money(item.sale_price);
-
-                return `
-                    <div class="stock-card partner-stock-card">
-                        <div class="stock-info">
-                            <h3>${escape(`${item.category || ""} ${item.product || ""}`.trim())}</h3>
-                            <p class="order-tags">${tags}</p>
-                            <small class="partner-stock-branch">Filial: ${escape(item.branch_name || "Matriz")}</small>
-                        </div>
-                        <div class="stock-numbers">
-                            <span class="stock-qty">${quantity}</span>
-                            <strong>${price}</strong>
-                        </div>
-                    </div>`;
-            }).join("");
-
-            return `
-                <div class="partner-stock-group">
-                    <div class="partner-stock-heading">
-                        <h3>${escape(partner.store_name || "Parceiro")}</h3>
-                        <p>Somente consulta${partner.note ? ` · ${escape(partner.note)}` : ""}</p>
-                    </div>
-                    ${itemCards
-                        ? `<div class="stock-list partner-stock-list">${itemCards}</div>`
-                        : `<p class="empty">Nenhuma peça disponível no momento.</p>`}
-                </div>`;
-        }).join("");
-    })
-    .catch(error => {
-        console.error("Erro ao carregar o estoque dos parceiros:", error);
-        const message = document.createElement("p");
-        message.className = "empty partner-stock-error";
-        message.textContent = `Não foi possível carregar o estoque dos parceiros. ${error instanceof Error ? error.message : ""}`;
-        container.innerHTML = "";
-        container.appendChild(message);
-    });
-}
 // Histórico de um item: compras, vendas, uso em O.S e ajustes
 function openStockHistory(id) {
     const modal = openModal({ title: "Histórico do item", html: modalUtils.loading(), wide: true });

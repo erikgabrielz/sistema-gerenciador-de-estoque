@@ -51,3 +51,5 @@ nav{
     background-color: var(--bg-input);
     color: var(--font-color-2);
 }
+
+.nav-link .nav-short{ display: none; }

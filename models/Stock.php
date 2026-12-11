@@ -23,15 +23,15 @@
 
             $response = false;
             $sql = "
-            SELECT ".$this->table.".id, brands.brand, categories.category, products.product, types.type, extras.extra, suppliers.supplier, price, quantity, sale_price, min_quantity,
+            SELECT ".$this->table.".id, COALESCE(brands.brand, '') AS brand, COALESCE(categories.category, '') AS category, COALESCE(products.product, '') AS product, COALESCE(types.type, '') AS type, COALESCE(extras.extra, '') AS extra, COALESCE(suppliers.supplier, '') AS supplier, price, quantity, sale_price, min_quantity,
                    ".$this->table.".brand AS brand_id, ".$this->table.".category AS category_id, ".$this->table.".product AS product_id, ".$this->table.".supplier AS supplier_id
             FROM ".$this->table."
-            INNER JOIN brands on stock.brand = brands.id
-            INNER JOIN categories on stock.category = categories.id
-            INNER JOIN products on stock.product = products.id
-            INNER JOIN types on stock.type = types.id
-            INNER JOIN extras on stock.extra = extras.id
-            INNER JOIN suppliers on stock.supplier = suppliers.id
+            LEFT JOIN brands on stock.brand = brands.id
+            LEFT JOIN categories on stock.category = categories.id
+            LEFT JOIN products on stock.product = products.id
+            LEFT JOIN types on stock.type = types.id
+            LEFT JOIN extras on stock.extra = extras.id
+            LEFT JOIN suppliers on stock.supplier = suppliers.id
             ";
 
             $where = [];
@@ -225,10 +225,10 @@
         public function toRestock($defaultMin){
             $sql = $this->connect->prepare("
                 SELECT s.id, s.quantity, s.price, s.sale_price, COALESCE(s.min_quantity, :def) AS minimum, s.supplier AS supplier_id,
-                       TRIM(CONCAT(c.category, ' ', p.product, ' ', b.brand)) AS name, sp.supplier,
+                       TRIM(CONCAT_WS(' ', c.category, p.product, b.brand)) AS name, sp.supplier,
                        (SELECT COALESCE(SUM(-m.quantity), 0) FROM stock_movements m WHERE m.stock_id = s.id AND m.quantity < 0 AND m.type IN ('venda', 'uso_os') AND m.created >= DATE_SUB(NOW(), INTERVAL 30 DAY)) AS used_30d
                 FROM stock s
-                INNER JOIN categories c ON c.id = s.category INNER JOIN products p ON p.id = s.product INNER JOIN brands b ON b.id = s.brand
+                LEFT JOIN categories c ON c.id = s.category LEFT JOIN products p ON p.id = s.product LEFT JOIN brands b ON b.id = s.brand
                 LEFT JOIN suppliers sp ON sp.id = s.supplier
                 WHERE s.user_created = :store AND ".Branch::sqlCurrent("s.branch_id")." AND s.quantity <= COALESCE(s.min_quantity, :def2)
                 ORDER BY s.quantity, name

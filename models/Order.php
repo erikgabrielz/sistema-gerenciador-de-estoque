@@ -146,6 +146,18 @@
                 }
             }
 
+            // Assinatura do técnico na O.S (depois da assinatura do cliente)
+            if($this->connect->query("SHOW COLUMNS FROM `order_signatures` LIKE 'tech_user_id'")->rowCount() == 0){
+                $this->connect->exec("ALTER TABLE `order_signatures` ADD `tech_user_id` int(11) NULL DEFAULT NULL, ADD `tech_name` varchar(150) NOT NULL DEFAULT '', ADD `tech_image` mediumtext NULL, ADD `tech_signed_at` datetime NULL DEFAULT NULL, ADD `tech_ip` varchar(45) NOT NULL DEFAULT '', ADD `tech_hash` char(64) NULL DEFAULT NULL");
+            }
+
+            // Peças do estoque de uma empresa parceira: de quem é o estoque e por qual parceria
+            foreach(["partner_store" => "ADD `partner_store` int(11) NULL DEFAULT NULL, ADD KEY `idx_part_partner` (`partner_store`)", "partnership_id" => "ADD `partnership_id` int(11) NULL DEFAULT NULL"] as $name => $definition){
+                if($this->connect->query("SHOW COLUMNS FROM `order_parts` LIKE '".$name."'")->rowCount() == 0){
+                    $this->connect->exec("ALTER TABLE `order_parts` ".$definition);
+                }
+            }
+
             // O.S antigas sem código ganham um
             $pending = $this->connect->query("SELECT id FROM `orders` WHERE tracking_code = ''")->fetchAll();
             $update = $this->connect->prepare("UPDATE `orders` SET tracking_code = :code WHERE id = :id");
@@ -204,7 +216,7 @@
                        (SELECT GROUP_CONCAT(CONCAT(quantity, 'x ', description) SEPARATOR ', ') FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_list
                 FROM ".$this->table."
                 INNER JOIN clients ON ".$this->table.".client = clients.id
-                INNER JOIN products ON ".$this->table.".product = products.id
+                LEFT JOIN products ON ".$this->table.".product = products.id
                 WHERE ".$this->table.".tracking_code = :code
             ");
             $sql->bindValue(":code", strtoupper($code));
@@ -231,7 +243,7 @@
                    (".$this->table.".deadline IS NOT NULL AND ".$this->table.".deadline < CURDATE() AND ".$this->table.".status IN ('aguardando_aprovacao', 'aberta', 'em_andamento')) AS is_late
             FROM ".$this->table."
             INNER JOIN clients ON ".$this->table.".client = clients.id
-            INNER JOIN products ON ".$this->table.".product = products.id
+            LEFT JOIN products ON ".$this->table.".product = products.id
             WHERE ".$this->table.".user_created = :user_created
             ";
 
@@ -485,7 +497,7 @@
                        ".$this->table.".finished_at, ".$this->table.".created_at, clients.name, clients.phone, products.product AS model
                 FROM ".$this->table."
                 INNER JOIN clients ON ".$this->table.".client = clients.id
-                INNER JOIN products ON ".$this->table.".product = products.id
+                LEFT JOIN products ON ".$this->table.".product = products.id
                 WHERE ".$this->table.".user_created = :user_created AND ".Branch::sqlCurrent($this->table.".branch_id")." AND ".$conditions[$type]."
                 ORDER BY ".$order[$type]."
                 LIMIT ".(int) $limit
@@ -533,7 +545,7 @@
                 SELECT ".$this->table.".id, ".$this->table.".status, ".$this->table.".price, ".$this->table.".service,
                        ".$this->table.".created_at, products.product AS model
                 FROM ".$this->table."
-                INNER JOIN products ON ".$this->table.".product = products.id
+                LEFT JOIN products ON ".$this->table.".product = products.id
                 WHERE ".$this->table.".client = :client AND ".$this->table.".user_created = :user_created
                 ORDER BY ".$this->table.".id DESC
             ");
@@ -559,7 +571,7 @@
                        (SELECT COALESCE(SUM(cost * quantity), 0) FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_cost
                 FROM ".$this->table."
                 INNER JOIN clients ON ".$this->table.".client = clients.id
-                INNER JOIN products ON ".$this->table.".product = products.id
+                LEFT JOIN products ON ".$this->table.".product = products.id
                 WHERE ".$this->table.".user_created = :user_created AND ".Branch::reportSql($this->table.".branch_id")."
                 AND ".$this->table.".status IN ('concluida', 'entregue')
                 AND ".$this->table.".finished_at BETWEEN :start AND :end
@@ -622,6 +634,28 @@
             return $saved;
         }
 
+        // Técnico assina a O.S com a assinatura cadastrada dele (só depois do cliente)
+        public function saveTechSignature($order_id, $userId, $name, $image, $ip, $hash){
+            $sql = $this->connect->prepare("
+                UPDATE order_signatures s INNER JOIN ".$this->table." o ON o.id = s.order_id
+                SET s.tech_user_id = :u, s.tech_name = :n, s.tech_image = :i, s.tech_signed_at = NOW(), s.tech_ip = :ip, s.tech_hash = :h
+                WHERE s.order_id = :id AND o.user_created = :store AND s.tech_user_id IS NULL
+            ");
+            $sql->execute([":u" => (int) $userId, ":n" => mb_substr($name, 0, 150), ":i" => $image, ":ip" => mb_substr($ip, 0, 45), ":h" => $hash, ":id" => (int) $order_id, ":store" => (int) $_SESSION['id']]);
+            if($sql->rowCount() > 0){
+                $this->addHistory($order_id, "assinada_tecnico");
+                return true;
+            }
+            return false;
+        }
+
+        // Usado quando o cliente aprova um novo orçamento assinando de novo
+        public function deleteSignatureOf($order_id){
+            $sql = $this->connect->prepare("DELETE FROM order_signatures WHERE order_id = :id");
+            $sql->execute([":id" => (int) $order_id]);
+            return $sql->rowCount() > 0;
+        }
+
         // A loja apaga a assinatura (ex.: O.S mudou e o cliente vai assinar de novo)
         public function deleteSignature($order_id){
             $sql = $this->connect->prepare("
@@ -674,7 +708,7 @@
                        (SELECT r.id FROM ".$this->table." r WHERE r.warranty_of = o.id AND r.status NOT IN ('entregue', 'cancelada') ORDER BY r.id DESC LIMIT 1) AS open_return
                 FROM ".$this->table." o
                 INNER JOIN clients c ON c.id = o.client
-                INNER JOIN products p ON p.id = o.product
+                LEFT JOIN products p ON p.id = o.product
                 WHERE o.id = :id AND o.user_created = :user
             ");
             $sql->bindValue(":id", $id);
@@ -707,7 +741,7 @@
                 SELECT o.id, o.service, o.delivered_at, o.warranty_until, p.product AS model,
                        DATEDIFF(o.warranty_until, CURDATE()) AS days_left
                 FROM ".$this->table." o
-                INNER JOIN products p ON p.id = o.product
+                LEFT JOIN products p ON p.id = o.product
                 WHERE o.client = :client AND o.user_created = :user AND o.status = 'entregue'
                 AND o.warranty_until IS NOT NULL AND o.warranty_until >= DATE_SUB(CURDATE(), INTERVAL ".(int) $expiredDays." DAY)
                 ORDER BY o.warranty_until DESC

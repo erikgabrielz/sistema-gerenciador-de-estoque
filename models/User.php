@@ -6,6 +6,20 @@
         const MAX_ATTEMPTS_LOGIN = 5;   // erros seguidos por usuário em 15 minutos
         const MAX_ATTEMPTS_IP = 15;     // erros por IP em 15 minutos
 
+        // ---------- Assinatura do técnico ----------
+
+        public function signatureOf($userId){
+            $sql = $this->connect->prepare("SELECT signature, signature_at FROM users WHERE id = :id");
+            $sql->execute([":id" => (int) $userId]);
+            $row = $sql->fetch();
+            return $row && !empty($row['signature']) ? $row : null;
+        }
+
+        public function saveSignature($userId, $image){
+            $sql = $this->connect->prepare("UPDATE users SET signature = :s, signature_at = ".($image === null ? "NULL" : "NOW()")." WHERE id = :id");
+            return $sql->execute([":s" => $image, ":id" => (int) $userId]);
+        }
+
         public function __construct(){
             parent::__construct();
 
@@ -20,6 +34,11 @@
                 $columns = array_column($this->connect->query("SHOW COLUMNS FROM users")->fetchAll(), "Field");
                 if(!in_array("store_id", $columns)){
                     $this->connect->exec("ALTER TABLE users ADD `store_id` int(11) NULL DEFAULT NULL, ADD `role` varchar(10) NOT NULL DEFAULT 'dono', ADD KEY `idx_users_store` (`store_id`)");
+                }
+
+                // Assinatura do técnico: desenhada uma vez e usada nas O.S seguintes
+                if(!in_array("signature", $columns)){
+                    $this->connect->exec("ALTER TABLE users ADD `signature` mediumtext NULL, ADD `signature_at` datetime NULL DEFAULT NULL");
                 }
 
                 $this->connect->exec("
@@ -262,6 +281,15 @@
             $sql = $this->connect->prepare("UPDATE users SET status = :s WHERE id = :id AND store_id IS NULL");
             $sql->execute([":s" => $active ? 1 : 0, ":id" => (int) $store]);
             return $sql->rowCount() > 0;
+        }
+
+        public function acceptTerms($userId, $version){
+            $columns = array_column($this->connect->query("SHOW COLUMNS FROM users")->fetchAll(), "Field");
+            if(!in_array("terms_accepted_at", $columns)){
+                $this->connect->exec("ALTER TABLE users ADD `terms_accepted_at` datetime NULL DEFAULT NULL, ADD `terms_version` varchar(20) NOT NULL DEFAULT ''");
+            }
+            $sql = $this->connect->prepare("UPDATE users SET terms_accepted_at = NOW(), terms_version = :v WHERE id = :id");
+            return $sql->execute([":v" => $version, ":id" => (int) $userId]);
         }
 
         // Cadastro público de uma loja nova (o dono)

@@ -190,6 +190,25 @@
                         <?php echo $partName." · R$ ".number_format($item['price'], 2, ",", ".")." · ".($item['quantity'] > 0 ? $item['quantity']." em estoque" : "sem estoque"); ?>
                     </option>
                 <?php endforeach; ?>
+                <?php
+                    // Peças de parceiros que liberaram o uso: valor = preço de venda deles; baixa no estoque deles ao concluir
+                    $byPartner = [];
+                    foreach(($partnerStock ?? []) as $item){ $byPartner[$item['partner_name']][] = $item; }
+                ?>
+                <?php foreach($byPartner as $partnerName => $items): ?>
+                    <optgroup label="<?php echo htmlspecialchars("Estoque de ".$partnerName); ?>">
+                        <?php foreach($items as $item): ?>
+                            <?php $partName = htmlspecialchars($item['description'].(stripos((string) $item['type'], "aplica") === false && $item['type'] ? " (".$item['type'].")" : "")); ?>
+                            <option value="p<?php echo (int) $item['id']; ?>"
+                                data-name="<?php echo $partName; ?>"
+                                data-partner="<?php echo htmlspecialchars($partnerName); ?>"
+                                data-price="<?php echo (float) $item['price']; ?>"
+                                data-qty="<?php echo (int) $item['show_quantity'] ? (int) $item['quantity'] : 99; ?>">
+                                <?php echo $partName." · R$ ".number_format((float) $item['price'], 2, ",", ".")." · ".((int) $item['show_quantity'] ? (int) $item['quantity']." no parceiro" : "disponível no parceiro"); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </optgroup>
+                <?php endforeach; ?>
             </select>
             <input class="input" type="number" id="part-qty" min="1" max="99" value="1" aria-label="Quantidade" />
             <button class="button" type="button" id="add-part">Adicionar</button>
@@ -300,9 +319,10 @@
     const ORDER_PARTS = <?php echo json_encode(array_map(function($part){
         return [
             "stock_id" => (int) $part['stock_id'],
+            "partner" => !empty($part['partner_store']),
             "description" => $part['description'],
             "quantity" => (int) $part['quantity'],
             "cost" => (float) $part['cost']
         ];
-    }, $parts)); ?>;
+    }, $parts), JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 </script>

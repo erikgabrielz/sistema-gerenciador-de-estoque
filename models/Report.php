@@ -173,7 +173,7 @@
                 SELECT p.product AS model, COUNT(*) AS total,
                        SUM(CASE WHEN ".self::FINISHED." THEN o.price ELSE 0 END) AS revenue
                 FROM orders o
-                INNER JOIN products p ON p.id = o.product
+                LEFT JOIN products p ON p.id = o.product
                 WHERE o.user_created = :user AND o.created_at BETWEEN :start AND :end
                 GROUP BY p.id, p.product
                 ORDER BY total DESC, revenue DESC
@@ -314,11 +314,11 @@
         // Itens vendidos pela tela do Estoque (vendas novas guardam o item)
         public function topSold($start, $end, $limit = 10){
             return $this->rows("
-                SELECT CONCAT(c.category, ' ', p.product) AS item, COUNT(*) AS quantity, SUM(s.price) AS value
+                SELECT CONCAT_WS(' ', c.category, p.product) AS item, COUNT(*) AS quantity, SUM(s.price) AS value
                 FROM sales s
                 INNER JOIN stock st ON st.id = s.stock_id
-                INNER JOIN categories c ON c.id = st.category
-                INNER JOIN products p ON p.id = st.product
+                LEFT JOIN categories c ON c.id = st.category
+                LEFT JOIN products p ON p.id = st.product
                 WHERE s.user_sale = :user AND s.order_id IS NULL AND s.sale_date BETWEEN :start AND :end
                 GROUP BY s.stock_id, item
                 ORDER BY quantity DESC
@@ -337,14 +337,14 @@
         // Itens com quantidade baixa, com o quanto saíram no período (para decidir o que repor primeiro)
         public function restock($lowLimit, $start, $end){
             return $this->rows("
-                SELECT st.id, CONCAT(c.category, ' ', p.product) AS item, b.brand, st.quantity, st.price,
+                SELECT st.id, CONCAT_WS(' ', c.category, p.product) AS item, b.brand, st.quantity, st.price,
                        (SELECT COALESCE(SUM(op.quantity), 0) FROM order_parts op INNER JOIN orders o ON o.id = op.order_id
                          WHERE op.stock_id = st.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start AND :end)
                      + (SELECT COUNT(*) FROM sales s WHERE s.stock_id = st.id AND s.order_id IS NULL AND s.sale_date BETWEEN :start2 AND :end2) AS used
                 FROM stock st
-                INNER JOIN categories c ON c.id = st.category
-                INNER JOIN products p ON p.id = st.product
-                INNER JOIN brands b ON b.id = st.brand
+                LEFT JOIN categories c ON c.id = st.category
+                LEFT JOIN products p ON p.id = st.product
+                LEFT JOIN brands b ON b.id = st.brand
                 WHERE st.user_created = :user AND st.quantity <= :low
                 ORDER BY used DESC, st.quantity ASC
                 LIMIT 30
@@ -356,11 +356,11 @@
             $since = date("Y-m-d H:i:s", strtotime("-".(int) $days." days"));
 
             return $this->rows("
-                SELECT st.id, CONCAT(c.category, ' ', p.product) AS item, b.brand, st.quantity, st.price, st.quantity * st.price AS value
+                SELECT st.id, CONCAT_WS(' ', c.category, p.product) AS item, b.brand, st.quantity, st.price, st.quantity * st.price AS value
                 FROM stock st
-                INNER JOIN categories c ON c.id = st.category
-                INNER JOIN products p ON p.id = st.product
-                INNER JOIN brands b ON b.id = st.brand
+                LEFT JOIN categories c ON c.id = st.category
+                LEFT JOIN products p ON p.id = st.product
+                LEFT JOIN brands b ON b.id = st.brand
                 WHERE st.user_created = :user AND st.quantity > 0
                 AND NOT EXISTS (SELECT 1 FROM order_parts op INNER JOIN orders o ON o.id = op.order_id WHERE op.stock_id = st.id AND o.created_at >= :since)
                 AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.stock_id = st.id AND s.sale_date >= :since2)

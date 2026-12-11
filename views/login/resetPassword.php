@@ -36,7 +36,7 @@
 
     <a class="auth-link" href="/login">Lembrei a senha, voltar para o login</a>
 
-    <script src="<?php echo BASE_URL; ?>/assets/js/ValidateInputs.js"></script>
+    <script src="<?php echo Asset::url("/assets/js/ValidateInputs.js"); ?>"></script>
 
 <?php endif; ?>
 

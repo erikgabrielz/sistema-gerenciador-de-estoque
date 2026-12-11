@@ -42,6 +42,9 @@ if (partsList) {
 
     // Campos ocultos que vão para o servidor
     const hiddenFields = (key, part) => {
+        if (part.partner) {
+            return `<input type="hidden" name="partner_parts[${part.stockId}]" value="${part.quantity}" />`;
+        }
         if (part.stockId > 0) {
             return `<input type="hidden" name="parts[${part.stockId}]" value="${part.quantity}" />`;
         }
@@ -67,6 +70,10 @@ if (partsList) {
 
             if (part.stockId == 0) {
                 tag = `<small class="part-tag">fora do estoque</small>`;
+            } else if (part.partner) {
+                const available = availableOf(`p${part.stockId}`);
+                tag = `<small class="part-tag part-partner">estoque do parceiro · baixa no estoque dele ao concluir</small>`
+                    + (available !== null && part.quantity > available ? `<small class="part-warning">Só há ${available} no parceiro</small>` : "");
             } else {
                 const available = availableOf(part.stockId);
                 tag = available === null
@@ -102,17 +109,20 @@ if (partsList) {
             return;
         }
 
-        const key = `s${option.value}`;
+        const isPartner = option.value.startsWith("p");
+        const stockId = parseInt(option.value.replace("p", ""));
+        const key = isPartner ? `p${stockId}` : `s${stockId}`;
         const current = parts[key] ? parts[key].quantity : 0;
         const available = parseInt(option.dataset.qty);
 
         if (current + quantity > available) {
-            partMessage.textContent = `Só há ${available} unidade(s) dessa peça no estoque.`;
+            partMessage.textContent = `Só há ${available} unidade(s) dessa peça ${isPartner ? "no parceiro" : "no estoque"}.`;
             return;
         }
 
         parts[key] = {
-            stockId: parseInt(option.value),
+            stockId: stockId,
+            partner: isPartner,
             description: option.dataset.name,
             cost: parseFloat(option.dataset.price),
             quantity: current + quantity
@@ -197,10 +207,11 @@ if (partsList) {
 
     // Carrega as peças que já estavam na O.S (edição)
     (typeof ORDER_PARTS !== "undefined" ? ORDER_PARTS : []).forEach(part => {
-        const key = part.stock_id > 0 ? `s${part.stock_id}` : `x${++extraCounter}`;
+        const key = part.stock_id > 0 ? (part.partner ? `p${part.stock_id}` : `s${part.stock_id}`) : `x${++extraCounter}`;
 
         parts[key] = {
             stockId: part.stock_id,
+            partner: !!part.partner,
             description: part.description,
             cost: part.cost,
             quantity: part.quantity

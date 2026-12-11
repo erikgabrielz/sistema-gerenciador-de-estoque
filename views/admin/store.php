@@ -54,6 +54,8 @@
                                 <?php else: ?>
                                     Nenhum computador vinculado ainda.
                                 <?php endif; ?>
+                                <?php $swap = Setting::get("antivirus_swap_requested", (int) $s['id']); ?>
+                                <?php if($swap): ?><br><span class="tag tag-warn">Loja pediu troca de computador em <?php echo date("d/m H:i", strtotime($swap)); ?></span><?php endif; ?>
                             </small>
                         <?php endif; ?>
 

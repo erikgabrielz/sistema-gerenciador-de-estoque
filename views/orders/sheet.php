@@ -161,11 +161,19 @@
                     <img class="signature-image" src="<?php echo $e($signature['image']); ?>" alt="Assinatura do cliente" />
                     <span>Assinatura do cliente</span>
                 </div>
-                <div>Responsável técnico</div>
+                <?php if(!empty($signature['tech_image'])): ?>
+                    <div>
+                        <img class="signature-image" src="<?php echo $e($signature['tech_image']); ?>" alt="Assinatura do técnico" />
+                        <span>Responsável técnico: <?php echo $e($signature['tech_name']); ?></span>
+                    </div>
+                <?php else: ?>
+                    <div>Responsável técnico</div>
+                <?php endif; ?>
             </footer>
             <p class="signature-stamp">
                 Assinado eletronicamente por <strong><?php echo $e($signature['name']); ?></strong> em <?php echo date("d/m/Y \à\s H:i", strtotime($signature['created'])); ?>
                 &middot; IP <?php echo $e($signature['ip']); ?> &middot; código de verificação <?php echo $e(strtoupper(substr($signature['hash'], 0, 12))); ?>
+                <?php if(!empty($signature['tech_signed_at'])): ?><br>Técnico <strong><?php echo $e($signature['tech_name']); ?></strong> assinou em <?php echo date("d/m/Y \à\s H:i", strtotime($signature['tech_signed_at'])); ?><?php endif; ?>
                 <?php if(!$signatureValid): ?><br><strong class="signature-warning">Atenção: a O.S foi alterada depois da assinatura (valor, serviço ou dados do aparelho).</strong><?php endif; ?>
             </p>
         <?php elseif(Setting::enabled("print_signatures", $owner)): ?>

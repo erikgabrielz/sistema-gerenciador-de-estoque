@@ -320,7 +320,7 @@
         currentBranch: <?php echo (int) Branch::current(); ?>
     };
 </script>
-<script src="<?php echo BASE_URL; ?>/assets/js/cashflow.js"></script>
+<script src="<?php echo Asset::url("/assets/js/cashflow.js"); ?>"></script>
 
 <?php
     require_once("views/footer.php");

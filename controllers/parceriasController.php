@@ -25,6 +25,7 @@
                 "branches" => empty($chosen) || count($chosen) === count($valid) ? "" : implode(",", $chosen),
                 "show_quantity" => !empty($_POST['show_quantity']) ? 1 : 0,
                 "show_price" => !empty($_POST['show_price']) ? 1 : 0,
+                "allow_use" => !empty($_POST['allow_use']) ? 1 : 0,
                 "note" => mb_substr(trim((string) ($_POST['note'] ?? "")), 0, 200)
             ];
         }
@@ -37,6 +38,7 @@
             if($data['isOwner']){
                 $data['code'] = $model->code($_SESSION['id']);
                 $data['given'] = $model->given($_SESSION['id']);
+                $data['usedByPartners'] = $model->usedByPartners($_SESSION['id']);
                 $data['branches'] = (new Branch())->forStore($_SESSION['id'], true);
                 $data['canShare'] = Module::has("estoque");
             }

@@ -28,14 +28,31 @@
         // Troca as peças da O.S pelas enviadas no formulário.
         // O custo vem do estoque (valor unitário), nunca do navegador.
         // $extra: peças que não estão no estoque (stock_id = 0), com custo informado no formulário
-        public function replace($order_id, $parts, $extra = []){
+        // $partnerParts: [stock_id => quantidade] de peças do estoque de parceiros (conferidas pela parceria)
+        public function replace($order_id, $parts, $extra = [], $partnerParts = []){
             $response = false;
 
             // Guarda as peças atuais para não perder o custo de itens que foram apagados do estoque
             $previous = [];
+            $previousPartner = [];
             foreach($this->getByOrder($order_id) as $part){
-                if($part['stock_id'] > 0){
+                if($part['stock_id'] > 0 && empty($part['partner_store'])){
                     $previous[$part['stock_id']] = $part;
+                }elseif($part['stock_id'] > 0){
+                    $previousPartner[$part['stock_id']] = $part;
+                }
+            }
+
+            // Peças de parceiros: só entram se a parceria ainda permitir (ou se já estavam na O.S)
+            $partnership = empty($partnerParts) ? null : new Partnership();
+            $partnerRows = [];
+            foreach($partnerParts as $stock_id => $quantity){
+                $item = $partnership->usableItem($_SESSION['id'], $stock_id, false);
+                if($item){
+                    $partnerRows[] = ["stock_id" => (int) $stock_id, "description" => $item['description']." (estoque de ".$item['partner_name'].")", "quantity" => $quantity, "cost" => (float) $item['price'], "partner_store" => $item['owner_store'], "partnership_id" => $item['partnership_id']];
+                }elseif(isset($previousPartner[$stock_id])){
+                    $old = $previousPartner[$stock_id];
+                    $partnerRows[] = ["stock_id" => (int) $stock_id, "description" => $old['description'], "quantity" => $quantity, "cost" => (float) $old['cost'], "partner_store" => $old['partner_store'], "partnership_id" => $old['partnership_id']];
                 }
             }
 
@@ -69,6 +86,11 @@
                     $insert->execute();
                 }
 
+                $insertPartner = $this->connect->prepare("INSERT INTO ".$this->table." (order_id, stock_id, description, quantity, cost, partner_store, partnership_id) VALUES (:order_id, :stock_id, :description, :quantity, :cost, :ps, :pid)");
+                foreach($partnerRows as $row){
+                    $insertPartner->execute([":order_id" => $order_id, ":stock_id" => $row['stock_id'], ":description" => mb_substr($row['description'], 0, 255), ":quantity" => $row['quantity'], ":cost" => $row['cost'], ":ps" => $row['partner_store'], ":pid" => $row['partnership_id']]);
+                }
+
                 foreach($extra as $part){
                     $insert->bindValue(":order_id", $order_id);
                     $insert->bindValue(":stock_id", 0);
@@ -94,6 +116,17 @@
 
             if(empty($parts)){
                 return true;
+            }
+
+            // Peça de parceiro: a parceria ainda precisa permitir o uso
+            $partnership = null;
+            foreach($parts as $part){
+                if($part['stock_id'] != 0 && !empty($part['partner_store'])){
+                    $partnership = $partnership ?: new Partnership();
+                    if(!$partnership->usableItem($_SESSION['id'], $part['stock_id'], false)){
+                        return $part['description']." (a parceria não permite mais usar esta peça)";
+                    }
+                }
             }
 
             try{
@@ -124,8 +157,15 @@
                 return "erro ao atualizar o estoque";
             }
 
+            $myName = Setting::get("store_name") ?: "Empresa parceira";
             foreach($parts as $part){
-                if($part['stock_id'] != 0){
+                if($part['stock_id'] == 0) continue;
+
+                if(!empty($part['partner_store'])){
+                    // Baixa no estoque do parceiro: fica no histórico e nas atividades da loja dona da peça
+                    StockMovement::log($part['stock_id'], "uso_parceiro", -(int) $part['quantity'], "O.S #".(int) $order_id, "Usada por ".$myName, null, (int) $part['partner_store']);
+                    Audit::log("parceria", (int) $order_id, $myName." usou ".(int) $part['quantity']."× ".$part['description']." na O.S #".(int) $order_id." (baixa no seu estoque)", (int) $part['partner_store'], (int) $part['partner_store']);
+                }else{
                     StockMovement::log($part['stock_id'], "uso_os", -(int) $part['quantity'], "O.S #".(int) $order_id);
                 }
             }
@@ -135,11 +175,11 @@
 
         private function getStockItem($stock_id){
             $sql = $this->connect->prepare("
-                SELECT stock.price, CONCAT(categories.category, ' ', products.product, ' - ', brands.brand) AS description
+                SELECT stock.price, CONCAT_WS(' - ', CONCAT_WS(' ', categories.category, products.product), brands.brand) AS description
                 FROM stock
-                INNER JOIN categories ON stock.category = categories.id
-                INNER JOIN products ON stock.product = products.id
-                INNER JOIN brands ON stock.brand = brands.id
+                LEFT JOIN categories ON stock.category = categories.id
+                LEFT JOIN products ON stock.product = products.id
+                LEFT JOIN brands ON stock.brand = brands.id
                 WHERE stock.id = :id AND stock.user_created = :user_created
             ");
             $sql->bindValue(":id", $stock_id);

@@ -58,6 +58,64 @@
     </form>
 </article>
 
+<article class="settings-card" id="minha-assinatura">
+    <h2>Minha assinatura</h2>
+    <p class="form-hint">Desenhe a sua assinatura uma vez. Ela é usada quando você assina as O.S como técnico, sempre depois que o cliente assina.</p>
+
+    <?php if(!empty($mySignature)): ?>
+        <div class="my-signature">
+            <img src="<?php echo $e($mySignature['signature']); ?>" alt="Sua assinatura" />
+            <small>Cadastrada em <?php echo date("d/m/Y \à\s H:i", strtotime($mySignature['signature_at'])); ?></small>
+        </div>
+    <?php endif; ?>
+
+    <details class="my-signature-edit" <?php echo empty($mySignature) ? "open" : ""; ?>>
+        <summary class="link-button"><?php echo empty($mySignature) ? "Cadastrar assinatura" : "Trocar assinatura"; ?></summary>
+        <form method="POST" action="<?php echo BASE_URL; ?>/configuracoes/salvarAssinatura" id="my-signature-form">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($signatureCsrf); ?>" />
+            <input type="hidden" name="signature" id="my-signature-data" />
+            <div class="sign-pad-box"><canvas id="my-signature-pad" aria-label="Quadro para assinar"></canvas><small>Assine aqui com o dedo ou o mouse</small></div>
+            <label class="switch-row sign-consent">
+                <input type="checkbox" name="agree" value="1" required />
+                <span>Autorizo o uso desta assinatura nas O.S que eu assinar como técnico. Cada uso fica registrado com data, hora e IP.</span>
+            </label>
+            <div class="settings-actions">
+                <button type="button" class="button button-secondary" id="my-signature-clear">Limpar</button>
+                <button type="submit" class="button button-primary">Salvar assinatura</button>
+            </div>
+        </form>
+    </details>
+
+    <?php if(!empty($mySignature)): ?>
+        <form method="POST" action="<?php echo BASE_URL; ?>/configuracoes/salvarAssinatura" onsubmit="return confirm('Remover a sua assinatura cadastrada? As O.S já assinadas continuam assinadas.')">
+            <input type="hidden" name="csrf_token" value="<?php echo $e($signatureCsrf); ?>" />
+            <input type="hidden" name="remove" value="1" />
+            <button type="submit" class="link-button text-error">Remover assinatura</button>
+        </form>
+    <?php endif; ?>
+</article>
+
+<script src="<?php echo Asset::url("/assets/js/signaturePad.js"); ?>"></script>
+<script>
+    (() => {
+        const canvas = document.getElementById("my-signature-pad");
+        if (!canvas) return;
+        let pad = null;
+        const start = () => { if (!pad && canvas.offsetWidth > 0) pad = createSignaturePad(canvas); };
+        start();
+        document.querySelector(".my-signature-edit").addEventListener("toggle", () => setTimeout(start, 0));
+        document.getElementById("my-signature-clear").addEventListener("click", () => pad && pad.clear());
+        document.getElementById("my-signature-form").addEventListener("submit", (event) => {
+            if (!pad || pad.points() < 15) {
+                event.preventDefault();
+                alert("Desenhe a sua assinatura no quadro.");
+                return;
+            }
+            document.getElementById("my-signature-data").value = pad.toPNG();
+        });
+    })();
+</script>
+
 <article class="settings-card">
     <h2>Sessões ativas</h2>
     <p class="form-hint">Aparelhos conectados na sua conta. Cada login vale por 4 horas.</p>

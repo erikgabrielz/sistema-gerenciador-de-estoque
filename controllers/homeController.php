@@ -28,20 +28,37 @@
             ];
 
             if(!$this->validLogin()){
-                echo json_encode($return);
+                echo json_encode($return, JSON_INVALID_UTF8_SUBSTITUTE);
                 exit();
             }
 
             Module::require("estoque");
 
-            $stock = new Stock();
-            $stock = $stock->getStock("", $_SESSION['id']);
-
-            if(!empty($stock)){
-                $return = $stock;
+            try{
+                $stock = new Stock();
+                $stock = $stock->getStock("", $_SESSION['id']) ?: [];
+            }catch(Throwable $e){
+                // Mostra o motivo na tela em vez de uma resposta vazia
+                error_log("Estoque: ".$e->getMessage());
+                http_response_code(500);
+                echo json_encode(["message" => "Erro ao ler o estoque: ".$e->getMessage()]);
+                exit();
             }
 
-            echo json_encode($return);
+            // Estoque que outras empresas liberaram para esta loja aparece junto (marcado como parceiro).
+            // Se der problema aqui, o estoque da própria loja continua aparecendo.
+            $partners = [];
+            try{
+                $partners = (new Partnership())->partnerItems($_SESSION['id']);
+            }catch(Throwable $e){
+                error_log("Estoque dos parceiros: ".$e->getMessage());
+            }
+
+            if(!empty($stock) || !empty($partners)){
+                $return = array_merge($stock, $partners);
+            }
+
+            echo json_encode($return, JSON_INVALID_UTF8_SUBSTITUTE);
         }
 
         public function getPartnerStock(){
