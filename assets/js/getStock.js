@@ -34,7 +34,10 @@ if (document.getElementById("stock-filter")) {
         // "Não se aplica" não precisa aparecer
         const relevant = (value) => value && !/^n.{1,3}o se aplica$/i.test(String(value).trim());
 
-        const stockState = (item) => item.quantity <= 0 ? "out" : (item.quantity <= limit ? "low" : "ok");
+        // Mínimo do próprio item ou o alerta geral da loja
+        const minimum = (item) => item.min_quantity !== null && item.min_quantity !== undefined ? Number(item.min_quantity) : limit;
+        const stockState = (item) => item.quantity <= 0 ? "out" : (item.quantity <= minimum(item) ? "low" : "ok");
+        const salePrice = (item) => item.sale_price !== null && item.sale_price !== undefined ? Number(item.sale_price) : null;
 
         const updateCounters = () => {
             document.getElementById("count-all").textContent = data.length;
@@ -45,7 +48,7 @@ if (document.getElementById("stock-filter")) {
 
             if (document.getElementById("kpi-items")) {
                 const units = data.reduce((total, item) => total + Number(item.quantity), 0);
-                const value = data.reduce((total, item) => total + Number(item.quantity) * Number(item.price), 0);
+                const value = data.reduce((total, item) => total + Math.max(0, Number(item.quantity)) * Number(item.price), 0);
                 const out = data.filter(item => item.quantity <= 0).length;
                 const lowCount = data.filter(item => stockState(item) == "low").length;
 
@@ -79,18 +82,22 @@ if (document.getElementById("stock-filter")) {
                         <p class="order-tags">${tags}</p>
                     </div>
                     <div class="stock-numbers">
-                        <span class="stock-qty">${state == "out" ? "Esgotado" : `${item.quantity} un.`}</span>
-                        <strong>${money(item.price)}</strong>
+                        <span class="stock-qty">${state == "out" ? "Esgotado" : `${item.quantity} un.`}${state == "low" ? ` · mín. ${minimum(item)}` : ""}</span>
+                        <strong title="Preço de venda">${salePrice(item) !== null ? money(salePrice(item)) : `<span class="details-muted">sem preço de venda</span>`}</strong>
+                        ${CAN.financeiro || CAN.estoque_editar ? `<small class="stock-cost">custo ${money(item.price)}${salePrice(item) ? ` · margem ${Math.round((salePrice(item) - Number(item.price)) / salePrice(item) * 100)}%` : ""}</small>` : ""}
                     </div>
                     ${logged ? `
                     <div class="stock-actions">
-                        ${item.quantity > 0 ? `<button type="button" class="button button-primary stock-sell" data-sell="${item.id}" title="Vender 1 unidade">Vender</button>` : `<a class="button button-secondary stock-sell" href="${BASE_URL}/home/edit/${item.id}" title="Repor estoque">Repor</a>`}
-                        <a class="icon-button" href="${BASE_URL}/home/edit/${item.id}" title="Editar item" aria-label="Editar item">
+                        ${item.quantity > 0 ? `<a class="button button-primary stock-sell" href="${BASE_URL}/caixa/pdv?item=${item.id}" title="Vender no PDV">Vender</a>` : (CAN.estoque_editar ? `<a class="button button-secondary stock-sell" href="${BASE_URL}/compras/nova?item=${item.id}" title="Registrar compra">Repor</a>` : `<span class="button button-secondary stock-sell" aria-disabled="true">Sem estoque</span>`)}
+                        <button type="button" class="icon-button" data-history="${item.id}" title="Histórico (entradas e saídas)" aria-label="Histórico">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                        </button>
+                        ${CAN.estoque_editar ? `<a class="icon-button" href="${BASE_URL}/home/edit/${item.id}" title="Editar item" aria-label="Editar item">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
                         </a>
                         <button type="button" class="icon-button danger" data-delete="${item.id}" title="Excluir item" aria-label="Excluir item">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
-                        </button>
+                        </button>` : ""}
                     </div>` : ""}
                 </div>`;
             }).join("");
@@ -127,6 +134,8 @@ if (document.getElementById("stock-filter")) {
 
         // Vender / excluir usam o modal de confirmação
         items.addEventListener("click", (event) => {
+            const history = event.target.closest("[data-history]");
+            if (history) { openStockHistory(history.dataset.history); return; }
             const sell = event.target.closest("[data-sell]");
             const remove = event.target.closest("[data-delete]");
             const item = data.find(entry => entry.id == (sell || remove)?.dataset[sell ? "sell" : "delete"]);
@@ -154,5 +163,26 @@ if (document.getElementById("stock-filter")) {
                     <a class="button button-secondary button-text" href="">Tentar de novo</a>
                 </div>`;
         }
+    });
+}
+
+// Histórico de um item: compras, vendas, uso em O.S e ajustes
+function openStockHistory(id) {
+    const modal = openModal({ title: "Histórico do item", html: modalUtils.loading(), wide: true });
+    fetch(`${BASE_URL}/home/movimentos/${id}`, { cache: "no-store" }).then(r => r.json()).then(data => {
+        if (!data.found) { modal.body.innerHTML = `<p class="empty">Item não encontrado.</p>`; return; }
+        const { escape, money, dateTime } = modalUtils;
+        modal.body.innerHTML = `
+            <p><strong>${escape(data.item.name)}</strong> · ${data.item.quantity} em estoque</p>
+            ${data.movements.length ? `
+            <table class="details-table">
+                ${data.movements.map(m => `
+                    <tr>
+                        <td>${dateTime(m.created)}<br><small>${escape(m.user_name || "")}</small></td>
+                        <td>${escape(data.types[m.type] || m.type)}${m.ref ? ` · ${escape(m.ref)}` : ""}${m.note ? `<br><small>${escape(m.note)}</small>` : ""}</td>
+                        <td class="right ${m.quantity < 0 ? "negative" : "positive"}">${m.quantity > 0 ? "+" : ""}${m.quantity}${m.unit_cost !== null ? `<br><small>${money(m.unit_cost)} un.</small>` : ""}</td>
+                        <td class="right">saldo ${m.balance ?? "–"}</td>
+                    </tr>`).join("")}
+            </table>` : `<p class="empty">Sem movimentações registradas ainda (o histórico começa a partir desta atualização).</p>`}`;
     });
 }

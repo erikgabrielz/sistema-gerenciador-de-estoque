@@ -62,6 +62,7 @@
                 <p class="subtitle-muted"><?php echo $e($periodLabel); ?><?php echo $period != "personalizado" ? " · ".date("d/m/Y", strtotime($start)).($start != $end ? " a ".date("d/m/Y", strtotime($end)) : "") : ""; ?></p>
             </div>
             <div class="title-actions">
+                <a class="button button-secondary button-text" href="/financeiro/caixa<?php echo $query; ?>">Fluxo de caixa</a>
                 <a class="button button-secondary button-text" href="/financeiro<?php echo $query; ?>">Voltar ao financeiro</a>
                 <button type="button" class="button button-primary button-text" onclick="window.print()">Imprimir / PDF</button>
             </div>
@@ -79,6 +80,8 @@
             <a class="<?php echo $type == $key ? "active" : ""; ?>" href="/financeiro/relatorios/<?php echo $key.$query; ?>"><?php echo $label; ?></a>
         <?php endforeach; ?>
     </nav>
+
+    <?php require("views/finance/branch_filter.php"); ?>
 
     <article class="finance-period no-print">
         <div class="status-filter flex wrap">
@@ -237,6 +240,38 @@
             <?php echo $ranking($topServices, "service", "total", function($row){ return $row['total']."x"; }, function($row) use ($money){ return "faturado ".$money($row['revenue'])." · lucro ".$money($row['profit']); }); ?>
             <p class="details-muted">Agrupado pelo texto do campo "Serviço a ser realizado". Escrever sempre do mesmo jeito (ex.: "Troca de tela") deixa este ranking mais preciso.</p>
         </article>
+
+        <?php $t = $technicians; ?>
+        <?php if(count($t['rows']) > 1 || (count($t['rows']) == 1 && (int) $t['rows'][0]['finished'] > 0)): ?>
+        <article class="panel finance-orders">
+            <h2>Por técnico</h2>
+            <div class="report-table">
+                <table>
+                    <thead>
+                        <tr><th>Técnico</th><th>Concluídas</th><th>Faturado</th><th>Lucro</th><th>Tempo médio</th><th>No prazo</th><th>Retornos</th><th>Em aberto agora</th></tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach($t['rows'] as $row): ?>
+                            <tr>
+                                <td><strong><?php echo $e($row['name']); ?></strong> <small class="details-muted"><?php echo Access::ROLES[$row['role']] ?? ""; ?><?php echo (int) $row['status'] !== 1 ? " · desativado" : ""; ?></small></td>
+                                <td><?php echo (int) $row['finished']; ?></td>
+                                <td><?php echo $money($row['revenue']); ?></td>
+                                <td class="<?php echo $row['profit'] < 0 ? "negative" : "positive"; ?>"><?php echo $money($row['profit']); ?></td>
+                                <td><?php echo (int) $row['finished'] > 0 ? $duration($row['avg_minutes']) : "–"; ?></td>
+                                <td><?php echo (int) $row['with_deadline'] > 0 ? $percent($row['on_time'], $row['with_deadline'])."%" : "–"; ?></td>
+                                <td class="<?php echo (int) $row['returns'] > 0 ? "negative" : ""; ?>"><?php echo (int) $row['returns']; ?></td>
+                                <td><?php echo (int) $row['open_now']; ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if((int) $t['unassigned']['finished'] > 0): ?>
+                <p class="details-muted"><?php echo (int) $t['unassigned']['finished']; ?> O.S concluída(s) sem técnico definido (<?php echo $money($t['unassigned']['revenue']); ?>). Escolha o técnico responsável na O.S para elas entrarem aqui.</p>
+            <?php endif; ?>
+            <p class="details-muted">"Retornos" conta os aparelhos que voltaram no período por garantia de um serviço feito por esse técnico.</p>
+        </article>
+        <?php endif; ?>
 
         <?php $w = $warranty; ?>
         <article class="panel finance-orders warranty-report">

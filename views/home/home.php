@@ -13,7 +13,11 @@
             <?php if($logged): ?>
                 <div class="quick-actions flex wrap">
                     <a class="button button-text button-secondary" href="/database" title="Marcas, categorias, modelos...">Cadastros</a>
-                    <a class="button button-text button-primary" href="/home/add">+ Adicionar ao estoque</a>
+                    <?php $partnersCount = count((new Partnership())->received($_SESSION['id'])); ?>
+                    <?php if($partnersCount > 0){ ?><a class="button button-text button-secondary" href="/parcerias" title="Estoque que outras empresas liberaram para você">Parceiros (<?php echo $partnersCount; ?>)</a><?php } ?>
+                    <?php if(Access::can("estoque_editar") && Branch::multiple()){ ?><a class="button button-text button-secondary" href="/filiais/transferir" title="Mandar peças para outra filial">Transferir</a><?php } ?>
+                    <?php if(Access::can("estoque_editar")){ ?><a class="button button-text button-secondary" href="/compras" title="Entrada de mercadoria e lista de reposição">Compras e reposição</a><?php } ?>
+                    <?php if(Access::can("estoque_editar")){ ?><a class="button button-text button-primary" href="/home/add">+ Adicionar ao estoque</a><?php } ?>
                 </div>
             <?php endif; ?>
         </div>

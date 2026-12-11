@@ -4,14 +4,35 @@
     class Report extends Model{
 
         private $user;
+        private $branchSql = null; // função coluna => condição da filial
 
         public function __construct($user_id){
             parent::__construct();
             $this->user = (int) $user_id;
+            // Filiais: relatório da filial escolhida ou de todas as permitidas
+            if(!empty($_SESSION['user-logged']) && (int) ($_SESSION['id'] ?? 0) === (int) $user_id){
+                $this->branchSql = function($column){ return Branch::reportSql($column); };
+            }
+        }
+
+        // Acrescenta a filial nas consultas de O.S, estoque e vendas (clientes são da empresa toda)
+        private function scope($sql){
+            if(!$this->branchSql) return $sql;
+            $f = $this->branchSql;
+            $sql = preg_replace_callback("/\b(o|r|prev|st)\.user_created = (:user\d*)/", function($m) use ($f){
+                return $m[1].".user_created = ".$m[2]." AND ".$f($m[1].".branch_id");
+            }, $sql);
+            $sql = preg_replace_callback("/FROM stock WHERE user_created = :user/", function($m) use ($f){
+                return "FROM stock WHERE user_created = :user AND ".$f("branch_id");
+            }, $sql);
+            $sql = preg_replace_callback("/\b(s\.)?user_sale = :user\b/", function($m) use ($f){
+                return $m[0]." AND ".$m[1]."stock_id IN (SELECT id FROM stock WHERE ".$f("branch_id").")";
+            }, $sql);
+            return $sql;
         }
 
         private function rows($sql, $params = []){
-            $query = $this->connect->prepare($sql);
+            $query = $this->connect->prepare($this->scope($sql));
             $query->bindValue(":user", $this->user);
 
             foreach($params as $key => $value){
@@ -171,6 +192,42 @@
                 ORDER BY total DESC, revenue DESC
                 LIMIT ".(int) $limit,
             [":start" => $start, ":end" => $end]);
+        }
+
+        // ---------- Equipe ----------
+
+        // Produtividade por técnico responsável (O.S finalizadas no período + retornos e abertas agora)
+        public function byTechnician($start, $end){
+            $rows = $this->rows("
+                SELECT u.id, u.name, IF(u.store_id IS NULL, 'dono', u.role) AS role, u.status,
+                       (SELECT COUNT(*) FROM orders o WHERE o.user_created = :user AND o.technician = u.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start AND :end) AS finished,
+                       (SELECT COALESCE(SUM(o.price), 0) FROM orders o WHERE o.user_created = :user2 AND o.technician = u.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start2 AND :end2) AS revenue,
+                       (SELECT COALESCE(SUM(o.price - ".self::PARTS_COST."), 0) FROM orders o WHERE o.user_created = :user3 AND o.technician = u.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start3 AND :end3) AS profit,
+                       (SELECT AVG(TIMESTAMPDIFF(MINUTE, o.created_at, o.finished_at)) FROM orders o WHERE o.user_created = :user4 AND o.technician = u.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start4 AND :end4) AS avg_minutes,
+                       (SELECT SUM(o.deadline IS NOT NULL) FROM orders o WHERE o.user_created = :user5 AND o.technician = u.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start5 AND :end5) AS with_deadline,
+                       (SELECT SUM(o.deadline IS NOT NULL AND DATE(o.finished_at) <= o.deadline) FROM orders o WHERE o.user_created = :user6 AND o.technician = u.id AND ".self::FINISHED." AND o.finished_at BETWEEN :start6 AND :end6) AS on_time,
+                       (SELECT COUNT(*) FROM orders r INNER JOIN orders o ON o.id = r.warranty_of WHERE r.user_created = :user7 AND o.technician = u.id AND r.created_at BETWEEN :start7 AND :end7) AS returns,
+                       (SELECT COUNT(*) FROM orders o WHERE o.user_created = :user8 AND o.technician = u.id AND o.status IN ('aguardando_aprovacao', 'aberta', 'em_andamento')) AS open_now
+                FROM users u
+                WHERE u.id = :user9 OR u.store_id = :user10
+            ", array_merge(
+                [":user2" => $this->user, ":user3" => $this->user, ":user4" => $this->user, ":user5" => $this->user, ":user6" => $this->user, ":user7" => $this->user, ":user8" => $this->user, ":user9" => $this->user, ":user10" => $this->user],
+                [":start" => $start, ":end" => $end, ":start2" => $start, ":end2" => $end, ":start3" => $start, ":end3" => $end, ":start4" => $start, ":end4" => $end, ":start5" => $start, ":end5" => $end, ":start6" => $start, ":end6" => $end, ":start7" => $start, ":end7" => $end]
+            ));
+
+            $unassigned = $this->row("
+                SELECT COUNT(*) AS finished, COALESCE(SUM(o.price), 0) AS revenue
+                FROM orders o
+                WHERE o.user_created = :user AND o.technician IS NULL AND ".self::FINISHED." AND o.finished_at BETWEEN :start AND :end
+            ", [":start" => $start, ":end" => $end]);
+
+            // Some com quem está desativado e não fez nada no período
+            $rows = array_values(array_filter($rows, function($row){
+                return (int) $row['status'] === 1 || (int) $row['finished'] > 0 || (int) $row['open_now'] > 0;
+            }));
+            usort($rows, function($a, $b){ return $b['finished'] <=> $a['finished'] ?: strcmp($a['name'], $b['name']); });
+
+            return ["rows" => $rows, "unassigned" => $unassigned];
         }
 
         // ---------- Garantia ----------

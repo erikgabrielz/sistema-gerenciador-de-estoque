@@ -22,6 +22,19 @@
     </div>
 </article>
 
+<article class="settings-card">
+    <h2>Restaurar os dados da minha loja</h2>
+    <p class="form-hint">Carrega um arquivo <strong>.json</strong> gerado em "Exportar dados" e cadastra tudo de novo no sistema. <strong>Os dados atuais da loja são substituídos</strong> pelos do arquivo; antes disso, o sistema guarda uma cópia do que existe hoje. Você confere o conteúdo do arquivo antes de confirmar.</p>
+    <form method="POST" action="<?php echo BASE_URL; ?>/configuracoes/restaurarDados" enctype="multipart/form-data" class="backup-box">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/></svg>
+        <div>
+            <input class="input" type="file" name="arquivo" accept=".json,application/json" required />
+            <small>Limite de envio do servidor: <?php echo htmlspecialchars(ini_get("upload_max_filesize")); ?></small>
+        </div>
+        <input class="button button-primary" type="submit" value="Conferir arquivo" />
+    </form>
+</article>
+
 <?php if($_SESSION['level'] == 1): ?>
     <article class="settings-card">
         <h2>Backup completo do sistema <span class="tag tag-warn">administrador</span></h2>

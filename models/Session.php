@@ -8,7 +8,11 @@
         public function getSession($token){
             $response = false;
 
-            $sql = $this->connect->prepare("SELECT ".$this->table.".id, user_id, ip, ".$this->join_users.".name, ".$this->join_users.".email, ".$this->join_users.".user, ".$this->join_users.".level, ".$this->join_users.".status FROM ".$this->table." INNER JOIN ".$this->join_users." ON user_id = ".$this->join_users.".id WHERE token = :token AND expire > NOW();");
+            // Garante as colunas da equipe (store_id/role) antes da consulta, logo depois de atualizar o sistema
+            new User();
+
+            $sql = $this->connect->prepare("SELECT ".$this->table.".id, user_id, ip, ".$this->join_users.".name, ".$this->join_users.".email, ".$this->join_users.".user, ".$this->join_users.".level, ".$this->join_users.".status, ".$this->join_users.".store_id, ".$this->join_users.".role,
+                (SELECT o.status FROM users o WHERE o.id = COALESCE(".$this->join_users.".store_id, ".$this->join_users.".id)) AS store_status FROM ".$this->table." INNER JOIN ".$this->join_users." ON user_id = ".$this->join_users.".id WHERE token = :token AND expire > NOW();");
             $sql->bindValue(":token", $token);
 
             $sql->execute();

@@ -16,6 +16,8 @@
                 return;
             }
 
+            new Payment(); // tabela de pagamentos (usada nas consultas da O.S)
+
             $this->connect->exec("
                 CREATE TABLE IF NOT EXISTS `orders` (
                   `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -103,7 +105,14 @@
                 "warranty_until" => "ADD `warranty_until` date NULL DEFAULT NULL",
                 "warranty_of" => "ADD `warranty_of` int(11) NULL DEFAULT NULL, ADD KEY `idx_warranty_of` (`warranty_of`)",
                 "warranty_result" => "ADD `warranty_result` varchar(10) NOT NULL DEFAULT ''",
-                "warranty_note" => "ADD `warranty_note` varchar(255) NOT NULL DEFAULT ''"
+                "warranty_note" => "ADD `warranty_note` varchar(255) NOT NULL DEFAULT ''",
+
+                // Equipe: técnico responsável e quem abriu a O.S
+                "technician" => "ADD `technician` int(11) NULL DEFAULT NULL, ADD KEY `idx_order_technician` (`technician`)",
+                "created_by" => "ADD `created_by` int(11) NULL DEFAULT NULL",
+
+                // Pagamentos: O.S antigas (0) entram no caixa pelo valor na entrega; as novas (1) pelos pagamentos registrados
+                "payment_tracked" => "ADD `payment_tracked` tinyint(1) NOT NULL DEFAULT 0"
             ];
 
             foreach($columns as $name => $definition){
@@ -111,6 +120,15 @@
 
                 if($column->rowCount() == 0){
                     $this->connect->exec("ALTER TABLE `orders` ".$definition);
+
+                    if($name == "payment_tracked"){
+                        $this->connect->exec("ALTER TABLE `orders` ALTER `payment_tracked` SET DEFAULT 1");
+                    }
+
+                    // Antes da equipe existir, quem fazia tudo era o dono da loja
+                    if($name == "created_by"){
+                        $this->connect->exec("UPDATE `orders` SET technician = user_created, created_by = user_created WHERE technician IS NULL");
+                    }
 
                     // O.S já entregues antes da garantia existir: usa a data do histórico e o prazo configurado
                     if($name == "warranty_until"){
@@ -207,6 +225,8 @@
                    (SELECT COUNT(*) FROM order_photos WHERE order_photos.order_id = ".$this->table.".id) AS photos_count,
                    (SELECT COUNT(*) FROM ".$this->table." r WHERE r.warranty_of = ".$this->table.".id) AS returns_count,
                    (SELECT s.created FROM order_signatures s WHERE s.order_id = ".$this->table.".id) AS signed_at,
+                   (SELECT t.name FROM users t WHERE t.id = ".$this->table.".technician) AS technician_name,
+                   (SELECT COALESCE(SUM(pay.amount), 0) FROM payments pay WHERE pay.source = 'os' AND pay.source_id = ".$this->table.".id AND pay.canceled_at IS NULL) AS paid,
                    (".$this->table.".warranty_until IS NOT NULL AND ".$this->table.".warranty_until >= CURDATE()) AS in_warranty,
                    (".$this->table.".deadline IS NOT NULL AND ".$this->table.".deadline < CURDATE() AND ".$this->table.".status IN ('aguardando_aprovacao', 'aberta', 'em_andamento')) AS is_late
             FROM ".$this->table."
@@ -214,6 +234,11 @@
             INNER JOIN products ON ".$this->table.".product = products.id
             WHERE ".$this->table.".user_created = :user_created
             ";
+
+            // Filiais: lista = filial atual; O.S pelo número = qualquer filial que a pessoa acessa
+            if(isset($_SESSION['id']) && (int) $user_id === (int) $_SESSION['id'] && !empty($_SESSION['user-logged'])){
+                $sql .= " AND ".(empty($id) ? Branch::sqlCurrent($this->table.".branch_id") : Branch::sqlIn($this->table.".branch_id"));
+            }
 
             if(!empty($id)){
                 $sql = $sql." AND ".$this->table.".id = :id";
@@ -240,13 +265,15 @@
         public function add($data){
             $response = false;
 
-            $sql = $this->connect->prepare("INSERT INTO ".$this->table." (tracking_code, client, product, imei, device_password, defect, service, price, notes, deadline, checklist, status, user_created) VALUES (:tracking_code, :client, :product, :imei, :device_password, :defect, :service, :price, :notes, :deadline, :checklist, :status, :user_created)");
+            $sql = $this->connect->prepare("INSERT INTO ".$this->table." (tracking_code, client, product, imei, device_password, defect, service, price, notes, deadline, checklist, technician, status, user_created, created_by, branch_id) VALUES (:tracking_code, :client, :product, :imei, :device_password, :defect, :service, :price, :notes, :deadline, :checklist, :technician, :status, :user_created, :created_by, :branch_id)");
 
             foreach($data as $key => $value){
                 $sql->bindValue(":$key", $value);
             }
 
             $sql->bindValue(":user_created", $_SESSION['id']);
+            $sql->bindValue(":created_by", Access::userId());
+            $sql->bindValue(":branch_id", Branch::current());
             $sql->bindValue(":tracking_code", $this->newTrackingCode());
 
             if($sql->execute()){
@@ -260,7 +287,7 @@
         public function save($data, $id){
             $response = false;
 
-            $sql = $this->connect->prepare("UPDATE ".$this->table." SET client=:client, product=:product, imei=:imei, device_password=:device_password, defect=:defect, service=:service, price=:price, notes=:notes, deadline=:deadline, checklist=:checklist WHERE id = :id AND user_created = :user_created");
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET client=:client, product=:product, imei=:imei, device_password=:device_password, defect=:defect, service=:service, price=:price, notes=:notes, deadline=:deadline, checklist=:checklist, technician=:technician WHERE id = :id AND user_created = :user_created");
 
             foreach($data as $key => $value){
                 $sql->bindValue(":$key", $value);
@@ -368,7 +395,7 @@
                     SELECT ".$this->table.".price,
                            (SELECT COALESCE(SUM(cost * quantity), 0) FROM order_parts WHERE order_parts.order_id = ".$this->table.".id) AS parts_cost
                     FROM ".$this->table."
-                    WHERE user_created = :user_created
+                    WHERE user_created = :user_created AND ".Branch::reportSql("branch_id")."
                     AND status IN ('concluida', 'entregue')
                     AND finished_at BETWEEN :start AND :end
                 ) AS concluded
@@ -432,7 +459,7 @@
                     SUM(status IN ('aguardando_aprovacao', 'aberta', 'em_andamento') AND deadline IS NOT NULL AND deadline < CURDATE()) AS late,
                     SUM(status IN ('aberta', 'em_andamento') AND deadline = CURDATE()) AS due_today
                 FROM ".$this->table."
-                WHERE user_created = :user_created
+                WHERE user_created = :user_created AND ".Branch::sqlCurrent("branch_id")."
             ");
             $sql->bindValue(":user_created", $_SESSION['id']);
             $sql->execute();
@@ -459,7 +486,7 @@
                 FROM ".$this->table."
                 INNER JOIN clients ON ".$this->table.".client = clients.id
                 INNER JOIN products ON ".$this->table.".product = products.id
-                WHERE ".$this->table.".user_created = :user_created AND ".$conditions[$type]."
+                WHERE ".$this->table.".user_created = :user_created AND ".Branch::sqlCurrent($this->table.".branch_id")." AND ".$conditions[$type]."
                 ORDER BY ".$order[$type]."
                 LIMIT ".(int) $limit
             );
@@ -477,7 +504,7 @@
                        COALESCE(SUM(price), 0) AS total_price,
                        COALESCE(SUM(price - (SELECT COALESCE(SUM(cost * quantity), 0) FROM order_parts WHERE order_parts.order_id = ".$this->table.".id)), 0) AS total_profit
                 FROM ".$this->table."
-                WHERE user_created = :user_created
+                WHERE user_created = :user_created AND ".Branch::sqlCurrent("branch_id")."
                 AND status IN ('concluida', 'entregue')
                 AND finished_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL ".((int) $months - 1)." MONTH)
                 GROUP BY month
@@ -533,7 +560,7 @@
                 FROM ".$this->table."
                 INNER JOIN clients ON ".$this->table.".client = clients.id
                 INNER JOIN products ON ".$this->table.".product = products.id
-                WHERE ".$this->table.".user_created = :user_created
+                WHERE ".$this->table.".user_created = :user_created AND ".Branch::reportSql($this->table.".branch_id")."
                 AND ".$this->table.".status IN ('concluida', 'entregue')
                 AND ".$this->table.".finished_at BETWEEN :start AND :end
                 ORDER BY ".$this->table.".finished_at DESC
@@ -698,8 +725,8 @@
             $valid = $original['valid'];
 
             $sql = $this->connect->prepare("
-                INSERT INTO ".$this->table." (tracking_code, client, product, imei, device_password, defect, service, price, notes, deadline, checklist, status, user_created, warranty_of, warranty_result, warranty_note)
-                SELECT :tracking_code, client, product, imei, device_password, :defect, :service, 0, :notes, :deadline, '', 'aberta', user_created, id, :result, :note
+                INSERT INTO ".$this->table." (tracking_code, client, product, imei, device_password, defect, service, price, notes, deadline, checklist, status, user_created, warranty_of, warranty_result, warranty_note, technician, created_by, branch_id)
+                SELECT :tracking_code, client, product, imei, device_password, :defect, :service, 0, :notes, :deadline, '', 'aberta', user_created, id, :result, :note, technician, :created_by, branch_id
                 FROM ".$this->table." WHERE id = :id AND user_created = :user
             ");
             $sql->bindValue(":tracking_code", $this->newTrackingCode());
@@ -711,6 +738,7 @@
             $sql->bindValue(":note", $valid ? "" : self::WARRANTY_DENY_REASONS['vencida'].($original['warranty_until'] ? " em ".date("d/m/Y", strtotime($original['warranty_until'])) : ""));
             $sql->bindValue(":id", $original['id']);
             $sql->bindValue(":user", $_SESSION['id']);
+            $sql->bindValue(":created_by", Access::userId());
 
             if(!$sql->execute()){
                 return false;
@@ -740,5 +768,18 @@
             }
 
             return false;
+        }
+
+        // Quanto falta receber (O.S antigas, sem controle de pagamento, contam como quitadas na entrega)
+        public static function balance($order){
+            if((int) $order['payment_tracked'] === 0 && $order['status'] == "entregue"){
+                return 0.0;
+            }
+            return max(0, round((float) $order['price'] - (float) $order['paid'], 2));
+        }
+
+        public function setPaymentTracked($id){
+            $sql = $this->connect->prepare("UPDATE ".$this->table." SET payment_tracked = 1 WHERE id = :id AND user_created = :store");
+            $sql->execute([":id" => (int) $id, ":store" => (int) $_SESSION['id']]);
         }
     }

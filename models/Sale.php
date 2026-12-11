@@ -19,6 +19,11 @@
                     $this->connect->exec("ALTER TABLE ".$this->table." ADD `order_id` int(11) NULL DEFAULT NULL");
                 }
 
+                // Vendas do PDV: o dinheiro entra pelos pagamentos da venda, não por aqui
+                if(!in_array("pos_sale_id", $columns)){
+                    $this->connect->exec("ALTER TABLE ".$this->table." ADD `pos_sale_id` int(11) NULL DEFAULT NULL, ADD KEY `pos_sale_id` (`pos_sale_id`)");
+                }
+
                 self::$installed = true;
             }
         }

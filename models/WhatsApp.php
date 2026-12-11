@@ -125,6 +125,12 @@
         }
 
         // Envia na hora e guarda no histórico. Devolve ["ok" => bool, "error" => "..."]
+        // Envio rápido (avisos para o administrador): não segura a página se o serviço estiver fora
+        public static function quickSend($user_id, $phone, $text, $timeout = 5){
+            $result = self::call("POST", "/loja/".(int) $user_id."/send", ["phone" => $phone, "text" => $text], $timeout);
+            return !empty($result['ok']);
+        }
+
         public function send($user_id, $phone, $text, $order_id = null, $status = ""){
             $result = self::call("POST", "/loja/".(int) $user_id."/send", ["phone" => $phone, "text" => $text], 20);
             $ok = !empty($result['ok']);
@@ -152,7 +158,7 @@
 
         // Chamado sempre que a O.S muda de status. Devolve null (não era para enviar) ou o resultado do envio.
         public function notifyOrder($order_id, $user_id){
-            if(Setting::get("wa_enabled", $user_id) !== "1"){
+            if(Setting::get("wa_enabled", $user_id) !== "1" || !Module::has("whatsapp", $user_id)){
                 return null;
             }
 
@@ -185,7 +191,7 @@
         // Via do cliente (link para ver, assinar e salvar em PDF).
         // $automatic: ao criar a O.S (respeita a opção "Via da O.S"); manual: só precisa do envio ligado.
         public function sendCopy($order_id, $user_id, $automatic = false){
-            if(Setting::get("wa_enabled", $user_id) !== "1" || ($automatic && Setting::get("wa_auto_via", $user_id) !== "1")){
+            if(Setting::get("wa_enabled", $user_id) !== "1" || !Module::has("whatsapp", $user_id) || ($automatic && Setting::get("wa_auto_via", $user_id) !== "1")){
                 return null;
             }
 
@@ -209,7 +215,7 @@
 
         // Avisa o cliente que a O.S mudou (prazo, valor, serviço). $changes: linhas já escritas.
         public function notifyChanges($order_id, $user_id, $changes){
-            if(empty($changes) || Setting::get("wa_enabled", $user_id) !== "1" || Setting::get("wa_auto_alteracao", $user_id) !== "1"){
+            if(empty($changes) || Setting::get("wa_enabled", $user_id) !== "1" || !Module::has("whatsapp", $user_id) || Setting::get("wa_auto_alteracao", $user_id) !== "1"){
                 return null;
             }
 

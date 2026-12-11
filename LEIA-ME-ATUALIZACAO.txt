@@ -1,0 +1,20 @@
+ManutencaoPro - atualizacao (equipe, fluxo de caixa, pagamentos, caixa do dia, PDV, compras, assinatura por modulos)
+
+COMO ATUALIZAR NESTE PC
+1. Faca uma copia da pasta C:\xampp\htdocs (por seguranca), FORA do htdocs.
+2. Extraia este .zip e copie o CONTEUDO da pasta "htdocs" por cima de C:\xampp\htdocs.
+   - O arquivo config.php NAO vem no zip: o seu continua valendo (senha do banco etc.).
+   - A pasta whatsapp\sessao e o token.txt tambem NAO vem (sao do outro PC).
+3. Abra o sistema e entre com o seu usuario. As tabelas e colunas novas sao criadas sozinhas
+   no primeiro acesso (nao precisa importar SQL).
+
+WHATSAPP NESTE PC (opcional)
+- Rode "npm install" dentro de C:\xampp\htdocs\whatsapp (precisa do Node instalado)
+  e siga o whatsapp\LEIA-ME.txt.
+- Use apenas UM PC rodando o servico de WhatsApp por vez.
+
+DEPOIS DE ATUALIZAR
+- Configuracoes > Pagamentos e taxas: informe as taxas da sua maquininha.
+- Administracao (menu Configuracoes, so para voce): sua chave Pix, precos dos modulos e dados da empresa (aparecem nos Termos).
+- Agende o backup diario: scripts\backup-diario.bat no Agendador de Tarefas (veja Administracao > Configuracoes).
+- Guia para colocar numa VPS: scripts\GUIA-VPS.txt

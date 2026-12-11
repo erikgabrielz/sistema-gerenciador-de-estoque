@@ -66,10 +66,44 @@
                 <input class="input" type="number" id="quantity" name="quantity" min="0" max="1000" value="<?php echo isset($current['quantity']) ? (int) $current['quantity'] : ""; ?>" placeholder="0" />
             </div>
             <div>
-                <label class="label" for="price">Valor unitário (custo)</label>
+                <label class="label" for="price">Preço de custo (quanto pagou)</label>
                 <input class="input" type="tel" id="price" name="price" value="R$ <?php echo number_format(isset($current['price']) ? $current['price'] : 0, 2, ",", "."); ?>" />
             </div>
         </div>
+        <div class="form-grid">
+            <div>
+                <label class="label" for="sale_price">Preço de venda (no balcão)</label>
+                <input class="input" type="tel" id="sale_price" name="sale_price" placeholder="R$ 0,00" value="<?php echo isset($current['sale_price']) && $current['sale_price'] !== null ? "R$ ".number_format($current['sale_price'], 2, ",", ".") : ""; ?>" />
+                <small class="form-hint" id="margin-hint"></small>
+            </div>
+            <div>
+                <label class="label" for="min_quantity">Estoque mínimo</label>
+                <input class="input" type="number" id="min_quantity" name="min_quantity" min="0" max="1000" placeholder="Padrão da loja (<?php echo (int) Setting::get("low_stock_limit"); ?>)" value="<?php echo isset($current['min_quantity']) && $current['min_quantity'] !== null ? (int) $current['min_quantity'] : ""; ?>" />
+                <small class="form-hint">Abaixo disso o item entra na lista de reposição.</small>
+            </div>
+        </div>
+        <?php if($isEdit): ?>
+            <p class="form-hint">Chegou mercadoria? Use <a href="/compras/nova?item=<?php echo (int) $current['id']; ?>" style="color:#93c5fd">Registrar compra</a>: soma a quantidade, atualiza o custo médio e lança a despesa no caixa.</p>
+        <?php endif; ?>
+        <script>
+            (() => {
+                const cost = document.getElementById("price");
+                const sale = document.getElementById("sale_price");
+                const hint = document.getElementById("margin-hint");
+                const val = (el) => Number(el.value.replace(/\D/g, "") || 0) / 100;
+                const update = () => {
+                    const c = val(cost), s = val(sale);
+                    hint.textContent = s > 0 ? `Margem: ${Math.round((s - c) / s * 100)}% · lucro de ${(s - c).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por unidade` : "";
+                };
+                sale.addEventListener("input", () => {
+                    const d = sale.value.replace(/\D/g, "").replace(/^0+/, "");
+                    sale.value = d ? (Number(d) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
+                    update();
+                });
+                cost.addEventListener("input", () => setTimeout(update));
+                update();
+            })();
+        </script>
 
         <div class="stock-total">
             <span>Valor total deste item no estoque</span>

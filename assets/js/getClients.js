@@ -45,7 +45,7 @@ if (window.location.pathname == "/clientes" || window.location.pathname == "/cli
                         <a title="Ver detalhes"><button class="button" aria-label="Ver detalhes" onclick="openClientDetails(${item.id})"><img class="icon" src="${BASE_URL}/assets/media/eye.png" alt="" /></button></a>
                         <a href="${BASE_URL}/servicos/newOrder/${item.id}" title="Nova O.S para este cliente"><button class="button" aria-label="Nova O.S"><img class="icon" src="${BASE_URL}/assets/media/clipboard.png" alt="" /></button></a>
                         <a href="${BASE_URL}/clientes/edit/${item.id}" title="Editar cliente"><button class="button" aria-label="Editar cliente"><img class="icon" src="${BASE_URL}/assets/media/edit.png" alt="" /></button></a>
-                        <a title="Excluir cliente"><button class="button" aria-label="Excluir cliente" data-delete="${item.id}"><img class="icon" src="${BASE_URL}/assets/media/trash.png" alt="" /></button></a>
+                        ${CAN.clientes_apagar ? `<a title="Excluir cliente"><button class="button" aria-label="Excluir cliente" data-delete="${item.id}"><img class="icon" src="${BASE_URL}/assets/media/trash.png" alt="" /></button></a>` : ""}
                     </div>
                 </div>`;
             }).join("");

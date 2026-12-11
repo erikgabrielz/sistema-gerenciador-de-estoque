@@ -151,6 +151,22 @@
             <?php endforeach; ?>
         </div>
 
+        <?php $team = isset($team) ? $team : []; ?>
+        <?php if(count($team) > 1 || (count($team) == 1 && !empty($current['technician']))): ?>
+            <label class="label" for="technician">Técnico responsável</label>
+            <select class="input" name="technician" id="technician">
+                <option value="">Ninguém definido</option>
+                <?php foreach($team as $member): ?>
+                    <option value="<?php echo $member['id']; ?>" <?php echo isset($current['technician']) && (int) $current['technician'] === $member['id'] ? "selected" : ""; ?>>
+                        <?php echo htmlspecialchars($member['name'])." (".Access::ROLES[$member['role']].")"; ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        <?php elseif(count($team) == 1): ?>
+            <!-- Loja com uma pessoa só: ela é a responsável -->
+            <input type="hidden" name="technician" value="<?php echo $team[0]['id']; ?>" />
+        <?php endif; ?>
+
         </article>
 
         <article class="settings-card">
@@ -202,6 +218,42 @@
         <p class="form-hint">A baixa das peças no estoque acontece quando a O.S é concluída.</p>
 
         <?php if($isNew): ?>
+            <details class="deposit-box">
+                <summary>Cliente deixou um sinal (adiantamento)?</summary>
+                <div class="deposit-fields">
+                    <div>
+                        <label class="label" for="sinal_amount">Valor do sinal</label>
+                        <input class="input money-input" type="tel" name="sinal_amount[]" id="sinal_amount" placeholder="R$ 0,00" />
+                    </div>
+                    <div>
+                        <label class="label" for="sinal_method">Forma</label>
+                        <select class="input" name="sinal_method[]" id="sinal_method">
+                            <?php foreach(Payment::METHODS as $key => $label): ?>
+                                <option value="<?php echo $key; ?>" <?php echo $key == "pix" ? "selected" : ""; ?>><?php echo $label; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="deposit-installments" hidden>
+                        <label class="label" for="sinal_installments">Parcelas</label>
+                        <select class="input" name="sinal_installments[]" id="sinal_installments">
+                            <?php for($i = 1; $i <= 12; $i++): ?><option value="<?php echo $i; ?>"><?php echo $i; ?>x</option><?php endfor; ?>
+                        </select>
+                    </div>
+                </div>
+                <p class="form-hint">O restante é cobrado na entrega. O sinal entra no caixa hoje.</p>
+            </details>
+            <script>
+                (() => {
+                    const amount = document.getElementById("sinal_amount");
+                    const method = document.getElementById("sinal_method");
+                    const parcels = document.querySelector(".deposit-installments");
+                    amount.addEventListener("input", () => {
+                        const digits = amount.value.replace(/\D/g, "").replace(/^0+/, "");
+                        amount.value = digits ? (Number(digits) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
+                    });
+                    method.addEventListener("change", () => parcels.hidden = method.value !== "credito");
+                })();
+            </script>
             <label class="budget-option">
                 <input type="checkbox" name="send_budget" value="1" <?php echo Setting::enabled("budget_default") ? "checked" : ""; ?> />
                 <div>

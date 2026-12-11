@@ -70,6 +70,17 @@
                 exit();
             }
 
+            // Funcionário: a loja (conta do dono) também precisa estar ativa
+            $store = User::storeOf($user);
+            if($store !== (int) $user['id']){
+                $owner = $userModel->getById($store);
+                if(!$owner || (int) $owner['status'] !== 1){
+                    $_SESSION['user-message'] = "A conta da loja está desativada.";
+                    header("Location: /login");
+                    exit();
+                }
+            }
+
             $userModel->clearAttempts($login);
 
             if($legacy || password_needs_rehash($user['password'], PASSWORD_DEFAULT)){
@@ -102,11 +113,15 @@
                 "samesite" => "Lax"
             ]);
 
-            $_SESSION['id'] = $user['id'];
+            $_SESSION['id'] = $store;
+            $_SESSION['user_id'] = (int) $user['id'];
+            $_SESSION['role'] = $store === (int) $user['id'] ? "dono" : $user['role'];
             $_SESSION["user-logged"] = $user['user'];
             $_SESSION["name"] = $user['name'];
             $_SESSION["email"] = $user['email'];
             $_SESSION["level"] = $user['level'];
+
+            Audit::log("login", null, "", $store, (int) $user['id']);
 
             header("Location: /painel");
         }

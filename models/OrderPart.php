@@ -124,6 +124,12 @@
                 return "erro ao atualizar o estoque";
             }
 
+            foreach($parts as $part){
+                if($part['stock_id'] != 0){
+                    StockMovement::log($part['stock_id'], "uso_os", -(int) $part['quantity'], "O.S #".(int) $order_id);
+                }
+            }
+
             return true;
         }
 

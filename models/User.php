@@ -16,6 +16,12 @@
                     $this->connect->exec("ALTER TABLE users MODIFY `user` varchar(30) NOT NULL");
                 }
 
+                // Equipe: store_id vazio = dono da loja (a loja é ele); preenchido = funcionário daquela loja
+                $columns = array_column($this->connect->query("SHOW COLUMNS FROM users")->fetchAll(), "Field");
+                if(!in_array("store_id", $columns)){
+                    $this->connect->exec("ALTER TABLE users ADD `store_id` int(11) NULL DEFAULT NULL, ADD `role` varchar(10) NOT NULL DEFAULT 'dono', ADD KEY `idx_users_store` (`store_id`)");
+                }
+
                 $this->connect->exec("
                     CREATE TABLE IF NOT EXISTS `login_attempts` (
                       `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -168,5 +174,114 @@
             }
 
             return false;
+        }
+
+        // ---------- Equipe ----------
+
+        // Loja de um usuário (o dono é a própria loja)
+        public static function storeOf($user){
+            return !empty($user['store_id']) ? (int) $user['store_id'] : (int) $user['id'];
+        }
+
+        // Dono + funcionários da loja
+        public function members($store){
+            $sql = $this->connect->prepare("
+                SELECT u.id, u.name, u.user, u.email, u.status, u.role, u.store_id,
+                       (SELECT MAX(s.created) FROM sessions s WHERE s.user_id = u.id) AS last_login
+                FROM users u
+                WHERE u.id = :store OR u.store_id = :store2
+                ORDER BY u.store_id IS NOT NULL, u.name
+            ");
+            $sql->bindValue(":store", (int) $store);
+            $sql->bindValue(":store2", (int) $store);
+            $sql->execute();
+
+            return $sql->fetchAll();
+        }
+
+        // Funcionário da loja (nunca o dono)
+        public function member($store, $id){
+            $sql = $this->connect->prepare("SELECT * FROM users WHERE id = :id AND store_id = :store");
+            $sql->bindValue(":id", (int) $id);
+            $sql->bindValue(":store", (int) $store);
+            $sql->execute();
+
+            return $sql->fetch();
+        }
+
+        public function loginTaken($user, $email, $ignoreId = 0){
+            $sql = $this->connect->prepare("SELECT id, user, email FROM users WHERE (user = :user OR LOWER(email) = LOWER(:email)) AND id <> :ignore LIMIT 1");
+            $sql->bindValue(":user", $user);
+            $sql->bindValue(":email", $email);
+            $sql->bindValue(":ignore", (int) $ignoreId);
+            $sql->execute();
+
+            return $sql->fetch();
+        }
+
+        public function addMember($store, $name, $user, $email, $role, $password){
+            $columns = array_column($this->connect->query("SHOW COLUMNS FROM users")->fetchAll(), "Field");
+
+            $fields = ["name" => $name, "user" => $user, "email" => $email, "password" => password_hash($password, PASSWORD_DEFAULT), "status" => 1, "level" => 2, "store_id" => (int) $store, "role" => $role];
+            if(in_array("created", $columns)){
+                $fields["created"] = date("Y-m-d H:i:s");
+            }
+            if(in_array("modified", $columns)){
+                $fields["modified"] = date("Y-m-d H:i:s");
+            }
+
+            $names = array_keys($fields);
+            $sql = $this->connect->prepare("INSERT INTO users (`".implode("`, `", $names)."`) VALUES (:".implode(", :", $names).")");
+            foreach($fields as $key => $value){
+                $sql->bindValue(":".$key, $value);
+            }
+
+            return $sql->execute() ? (int) $this->connect->lastInsertId() : false;
+        }
+
+        public function updateMember($store, $id, $values){
+            $allowed = array_intersect_key($values, array_flip(["role", "status", "name"]));
+            if(empty($allowed)){
+                return false;
+            }
+
+            $set = implode(", ", array_map(function($key){ return "`".$key."` = :".$key; }, array_keys($allowed)));
+            $sql = $this->connect->prepare("UPDATE users SET ".$set." WHERE id = :id AND store_id = :store");
+            foreach($allowed as $key => $value){
+                $sql->bindValue(":".$key, $value);
+            }
+            $sql->bindValue(":id", (int) $id);
+            $sql->bindValue(":store", (int) $store);
+            $sql->execute();
+
+            return $sql->rowCount() > 0;
+        }
+
+        // Bloqueia / libera a conta da loja (dono). Funcionários caem junto (store_status).
+        public function setStoreStatus($store, $active){
+            $sql = $this->connect->prepare("UPDATE users SET status = :s WHERE id = :id AND store_id IS NULL");
+            $sql->execute([":s" => $active ? 1 : 0, ":id" => (int) $store]);
+            return $sql->rowCount() > 0;
+        }
+
+        // Cadastro público de uma loja nova (o dono)
+        public function createOwner($name, $login, $email, $password){
+            $columns = array_column($this->connect->query("SHOW COLUMNS FROM users")->fetchAll(), "Field");
+            if(!in_array("terms_accepted_at", $columns)){
+                $this->connect->exec("ALTER TABLE users ADD `terms_accepted_at` datetime NULL DEFAULT NULL, ADD `terms_version` varchar(20) NOT NULL DEFAULT ''");
+                $columns[] = "terms_accepted_at";
+            }
+
+            $fields = ["name" => $name, "user" => $login, "email" => $email, "password" => password_hash($password, PASSWORD_DEFAULT), "status" => 1, "level" => 0, "role" => "dono",
+                       "terms_accepted_at" => date("Y-m-d H:i:s"), "terms_version" => Legal::VERSION];
+            if(in_array("created", $columns)) $fields["created"] = date("Y-m-d H:i:s");
+            if(in_array("modified", $columns)) $fields["modified"] = date("Y-m-d H:i:s");
+
+            $names = array_keys($fields);
+            $sql = $this->connect->prepare("INSERT INTO users (`".implode("`, `", $names)."`) VALUES (:".implode(", :", $names).")");
+            foreach($fields as $key => $value){
+                $sql->bindValue(":".$key, $value);
+            }
+            return $sql->execute() ? (int) $this->connect->lastInsertId() : false;
         }
     }

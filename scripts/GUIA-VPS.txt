@@ -1,0 +1,52 @@
+GUIA RAPIDO - COLOCAR O MANUTENCAOPRO NUMA VPS
+==============================================
+
+Por que sair da hospedagem gratis + PC com ngrok:
+- Se o seu PC desligar, nenhuma loja recebe WhatsApp.
+- A hospedagem gratis bloqueia chamadas externas e nao roda Node.
+- Loja pagando precisa de HTTPS, backup e o sistema no ar 24h.
+
+1) CONTRATAR
+   - VPS com Ubuntu 24.04, 1 vCPU e 2 GB de RAM ja aguenta dezenas de lojas.
+     Ex.: Hostinger KVM1, Contabo, Hetzner, Magalu Cloud (R$ 25 a 45/mes).
+   - Um dominio (registro.br, ~R$ 40/ano). Ex.: manutencaopro.com.br
+   - No painel do dominio, crie um registro A apontando para o IP da VPS.
+
+2) INSTALAR (conectado na VPS por SSH, como root)
+   apt update && apt -y upgrade
+   apt -y install apache2 mariadb-server php php-mysql php-mbstring php-curl php-gd php-xml php-zip unzip git certbot python3-certbot-apache
+   a2enmod rewrite && systemctl restart apache2
+   mysql_secure_installation
+
+   Banco:
+   mysql -e "CREATE DATABASE warehouse CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
+   mysql -e "CREATE USER 'manutencao'@'localhost' IDENTIFIED BY 'SENHA-FORTE-AQUI';"
+   mysql -e "GRANT ALL ON warehouse.* TO 'manutencao'@'localhost'; FLUSH PRIVILEGES;"
+
+3) CODIGO
+   cd /var/www && rm -rf html && git clone https://github.com/SEU-USUARIO/sistema-gerenciador-de-estoque.git html
+   - Copie o config.php (com os dados do banco acima e BASE_URL = https://seu-dominio) para /var/www/html
+   - Importe o backup: gunzip -c backup-XXXX.sql.gz | mysql warehouse
+   - Permissao de escrita das fotos: chown -R www-data:www-data /var/www/html/assets/uploads
+   - No /etc/apache2/apache2.conf, no bloco <Directory /var/www/>, troque AllowOverride None por AllowOverride All
+     e reinicie: systemctl restart apache2
+
+4) HTTPS (cadeado)
+   certbot --apache -d seu-dominio.com.br
+
+5) WHATSAPP NA PROPRIA VPS (sem ngrok)
+   curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt -y install nodejs
+   cd /var/www/html/whatsapp && npm install
+   npm i -g pm2 && pm2 start servidor.mjs --name whatsapp && pm2 save && pm2 startup
+   - Em Configuracoes > WhatsApp (servidor), use o endereco http://127.0.0.1:3333 e o token do token.txt.
+   - Leia de novo o QR code de cada loja (a sessao do PC nao vale na VPS).
+
+6) BACKUP E FATURAS DIARIOS
+   crontab -e
+   0 3 * * * php /var/www/html/scripts/backup.php >> /var/www/backups/backup.log 2>&1
+   - Os backups ficam em /var/www/backups (fora do site). Baixe uma copia por semana para fora da VPS.
+
+7) SEGURANCA
+   - ufw allow OpenSSH && ufw allow 'Apache Full' && ufw enable
+   - Em producao, troque "php_value display_errors On" por Off no .htaccess.
+   - Nunca coloque o config.php no GitHub.

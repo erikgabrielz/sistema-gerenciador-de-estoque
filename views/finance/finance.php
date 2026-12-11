@@ -18,7 +18,7 @@
                 <h1>Financeiro</h1>
                 <p class="subtitle-muted"><?php echo $e($periodLabel); ?><?php echo $period != "personalizado" ? " · ".date("d/m/Y", strtotime($start)).($start != $end ? " a ".date("d/m/Y", strtotime($end)) : "") : ""; ?></p>
             </div>
-            <a class="button button-primary button-text" href="/financeiro/relatorios<?php echo $period == "personalizado" ? "?inicio=".$e($start)."&fim=".$e($end) : "?periodo=".$e($period); ?>">Relatórios</a>
+            <a class="button button-primary button-text" href="/financeiro/caixa<?php echo $period == "personalizado" ? "?inicio=".$e($start)."&fim=".$e($end) : "?periodo=".$e($period); ?>">Fluxo de caixa</a>
         </div>
     </article>
 
@@ -31,6 +31,15 @@
             <div><?php echo $_SESSION['message']['text']; unset($_SESSION['message']); ?></div>
         </article>
     <?php endif; ?>
+
+    <?php $tabQuery = $period == "personalizado" ? "?inicio=".$start."&fim=".$end : "?periodo=".$period; ?>
+    <nav class="report-tabs" aria-label="Financeiro">
+        <a class="active" href="/financeiro<?php echo $e($tabQuery); ?>">Visão geral</a>
+        <a href="/financeiro/caixa<?php echo $e($tabQuery); ?>">Fluxo de caixa</a>
+        <a href="/financeiro/relatorios<?php echo $e($tabQuery); ?>">Relatórios</a>
+    </nav>
+
+    <?php require("views/finance/branch_filter.php"); ?>
 
     <!-- Período -->
     <article class="finance-period">

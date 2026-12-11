@@ -1,6 +1,10 @@
 <?php
     class servicosController extends Controller{
 
+        // Usados por entregar(): libera a entrega com saldo em aberto e completa a mensagem
+        private $allowOpenBalance = false;
+        private $deliveryNote = "";
+
         public function __construct(){
             // Garante que as tabelas da O.S existam antes de qualquer tela de serviços
             new Order();
@@ -50,8 +54,11 @@
             $product = new Product();
             $data['models'] = $product->getProduct();
 
+            $data['team'] = $this->teamForForm();
             $data['current'] = [
                 "client" => $client_id,
+                // Técnico já abre a O.S no próprio nome
+                "technician" => Access::role() == "tecnico" ? Access::userId() : "",
                 "deadline" => date("Y-m-d", strtotime("+".(int) Setting::get("deadline_days")." days"))
             ];
             $data['parts'] = [];
@@ -82,10 +89,36 @@
             // Com "enviar orçamento para aprovação", a O.S começa aguardando o cliente aprovar
             $data['status'] = isset($_POST['send_budget']) ? "aguardando_aprovacao" : "aberta";
 
+            // Sinal (adiantamento) na abertura
+            $deposit = Payment::parseLines(
+                isset($_POST['sinal_method']) ? (array) $_POST['sinal_method'] : [],
+                isset($_POST['sinal_amount']) ? (array) $_POST['sinal_amount'] : [],
+                isset($_POST['sinal_installments']) ? (array) $_POST['sinal_installments'] : []
+            );
+            if(!empty($deposit)){
+                if(Payment::total($deposit) > $data['price'] && $data['price'] > 0){
+                    $_SESSION['message']['text'] = "O sinal não pode ser maior que o valor da O.S.";
+                    header("Location: /servicos/newOrder");
+                    exit();
+                }
+                if(Payment::blockedByClosedCash()){
+                    $_SESSION['message']['text'] = "Abra o caixa do dia antes de receber o sinal.";
+                    header("Location: /servicos/newOrder");
+                    exit();
+                }
+            }
+
             $order = new Order();
             $order_id = $order->add($data);
 
+            if($order_id && !empty($deposit)){
+                (new Payment())->add("os", $order_id, "sinal", $deposit);
+                Audit::log("os_pagamento", $order_id, "Sinal: ".Payment::describe($deposit));
+            }
+
             if($order_id){
+                Audit::log("os_criada", $order_id, mb_substr(trim($data['service']), 0, 120));
+
                 $orderPart = new OrderPart();
                 $orderPart->replace($order_id, $this->getFormParts(), $this->getFormExtraParts());
 
@@ -164,6 +197,7 @@
             $orderPart = new OrderPart();
             $data['parts'] = $orderPart->getByOrder($id);
             $data['stock'] = $this->getStockForParts();
+            $data['team'] = $this->teamForForm($data['order'][0]['technician']);
 
             $orderPhoto = new OrderPhoto();
             $data['photos'] = $orderPhoto->getByOrder($id);
@@ -207,6 +241,12 @@
             $before = $current[0];
 
             if($order->save($data, $id)){
+                $changed = $this->describeChanges($before, $data);
+                if((int) $before['technician'] !== (int) $data['technician']){
+                    $changed[] = "Técnico: ".($data['technician'] ? (new User())->getById($data['technician'])['name'] : "ninguém");
+                }
+                Audit::log("os_editada", $id, empty($changed) ? "" : implode(" · ", $changed));
+
                 $orderPart = new OrderPart();
                 $orderPart->replace($id, $this->getFormParts(), $this->getFormExtraParts());
 
@@ -280,6 +320,13 @@
                 exit();
             }
 
+            // Com valor em aberto, a entrega passa pela tela de pagamento (Entregar e receber)
+            if($status == "entregue" && !$this->allowOpenBalance && round((float) $current[0]['price'] - (float) $current[0]['paid'], 2) > 0){
+                $_SESSION['message']['text'] = "Registre o pagamento ao entregar a O.S #".(int) $id." (botão Entregar).";
+                header("Location: /servicos");
+                exit();
+            }
+
             // Ao concluir, dá baixa das peças no estoque. Se faltar alguma, não conclui.
             if($status == "concluida"){
                 $orderPart = new OrderPart();
@@ -293,6 +340,11 @@
             }
 
             if($order->updateStatus($id, $status)){
+                Audit::log("os_status", $id, ORDER_STATUS[$from]." → ".ORDER_STATUS[$status]);
+
+                if($status == "entregue"){
+                    $order->setPaymentTracked($id);
+                }
 
                 // Ao concluir, só as peças do estoque usadas entram como venda
                 // (uma venda por unidade, pelo valor unitário do estoque, igual à venda pela tela de Estoque).
@@ -317,7 +369,7 @@
 
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "O.S #".$id." marcada como \"".ORDER_STATUS[$status]."\".".WhatsApp::feedback($sent)
+                    "text" => "O.S #".$id." marcada como \"".ORDER_STATUS[$status]."\".".$this->deliveryNote.WhatsApp::feedback($sent)
                 ];
             }
 
@@ -358,6 +410,8 @@
                 "signature" => $this->signatureSummary($order, $result[0], $orderPart->getByOrder($id)),
                 "deny_reasons" => Order::WARRANTY_DENY_REASONS,
                 "whatsapp" => (new WhatsApp())->byOrder($id),
+                "payments" => (new Payment())->bySource("os", $id),
+                "balance" => Order::balance($result[0]),
                 "checklist_items" => Setting::checklistItemsFor(json_decode((string) $result[0]['checklist'], true))
             ]);
         }
@@ -395,6 +449,8 @@
                 exit();
             }
 
+            Access::require("os_apagar", "/servicos");
+
             $_SESSION['message'] = [
                 "status" => "error",
                 "text" => "Operação não realizada. Tente novamente!"
@@ -402,8 +458,10 @@
 
             if(!empty($id)){
                 $order = new Order();
+                $old = $order->getOrder($id, $_SESSION['id']);
 
-                if($order->delete($id)){
+                if(!empty($old) && $order->delete($id)){
+                    Audit::log("os_apagada", $id, $old[0]['name']." · ".$old[0]['model']." · ".mb_substr($old[0]['service'], 0, 80));
                     $_SESSION['message'] = [
                         "status" => "success",
                         "text" => "Operação realizada com sucesso!"
@@ -484,6 +542,7 @@
             $order = new Order();
 
             if($order->deleteSignature((int) $id)){
+                Audit::log("os_assinatura_removida", (int) $id);
                 $this->flash("success", "Assinatura da O.S #".(int) $id." removida. Envie a via de novo para o cliente assinar.");
             }
 
@@ -512,6 +571,114 @@
             }
 
             return $changes;
+        }
+
+        // ---------- Pagamentos ----------
+
+        // Entregar e receber: pagamento do restante + marca como entregue
+        public function entregar($id = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $order = new Order();
+            $current = $order->getOrder((int) $id, $_SESSION['id']);
+            if(empty($current) || $current[0]['status'] != "concluida"){
+                $this->flash("error", "Só é possível entregar uma O.S que está pronta para retirada.");
+            }
+
+            $balance = round((float) $current[0]['price'] - (float) $current[0]['paid'], 2);
+            $lines = $this->paymentLines();
+            $total = Payment::total($lines);
+            $leaveOpen = !empty($_POST['leave_open']);
+
+            if($total > $balance + 0.001){
+                $this->flash("error", "O valor recebido (R$ ".number_format($total, 2, ",", ".").") é maior que o que falta (R$ ".number_format($balance, 2, ",", ".")."). Para troco, informe só o valor da O.S.");
+            }
+            if($total + 0.001 < $balance && !$leaveOpen){
+                $this->flash("error", "Faltam R$ ".number_format($balance - $total, 2, ",", ".").". Complete o pagamento ou marque \"o cliente vai pagar depois\".");
+            }
+            if($total > 0 && Payment::blockedByClosedCash($current[0]['branch_id'])){
+                $this->flash("error", "Abra o caixa do dia antes de receber.");
+            }
+
+            if($total > 0){
+                (new Payment())->add("os", $id, "entrega", $lines);
+                Audit::log("os_pagamento", (int) $id, "Na entrega: ".Payment::describe($lines));
+            }
+
+            $left = round($balance - $total, 2);
+            $this->deliveryNote = ($total > 0 ? " Recebido: ".Payment::describe($lines)."." : "").($left > 0 ? " Ficou a receber: R$ ".number_format($left, 2, ",", ".")."." : "");
+            $this->allowOpenBalance = true;
+            $this->status((int) $id, "entregue");
+        }
+
+        // Pagamento avulso: sinal depois de aberta ou o restante de quem ficou devendo
+        public function pagamento($id = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $order = new Order();
+            $current = $order->getOrder((int) $id, $_SESSION['id']);
+            if(empty($current) || $current[0]['status'] == "cancelada"){
+                $this->flash("error", "O.S não encontrada.");
+            }
+
+            $balance = Order::balance($current[0]);
+            $lines = $this->paymentLines();
+            $total = Payment::total($lines);
+
+            if($total <= 0){
+                $this->flash("error", "Informe o valor recebido.");
+            }
+            if($total > $balance + 0.001){
+                $this->flash("error", "O valor (R$ ".number_format($total, 2, ",", ".").") passa do que falta receber (R$ ".number_format($balance, 2, ",", ".").").");
+            }
+            if(Payment::blockedByClosedCash($current[0]['branch_id'])){
+                $this->flash("error", "Abra o caixa do dia antes de receber.");
+            }
+
+            $stage = $current[0]['status'] == "entregue" ? "posterior" : "sinal";
+            (new Payment())->add("os", $id, $stage, $lines);
+            $order->setPaymentTracked($id);
+            Audit::log("os_pagamento", (int) $id, Payment::STAGES[$stage].": ".Payment::describe($lines));
+
+            $this->flash("success", "Pagamento da O.S #".(int) $id." registrado: ".Payment::describe($lines).".");
+        }
+
+        public function estornarPagamento($paymentId = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            Access::require("estornar", "/servicos");
+
+            $payment = new Payment();
+            $row = $payment->get((int) $paymentId);
+            $reason = trim(isset($_POST['reason']) ? (string) $_POST['reason'] : "");
+
+            if(!$row || $row['source'] != "os" || $row['canceled_at']){
+                $this->flash("error", "Pagamento não encontrado.");
+            }
+            if($reason === ""){
+                $this->flash("error", "Informe o motivo do estorno.");
+            }
+
+            $payment->cancel($row['id'], $reason);
+            Audit::log("os_estorno", (int) $row['source_id'], Payment::METHODS[$row['method']]." R$ ".number_format($row['amount'], 2, ",", ".")." · ".$reason);
+            $this->flash("success", "Pagamento estornado na O.S #".(int) $row['source_id'].".");
+        }
+
+        private function paymentLines(){
+            return Payment::parseLines(
+                isset($_POST['pay_method']) ? (array) $_POST['pay_method'] : [],
+                isset($_POST['pay_amount']) ? (array) $_POST['pay_amount'] : [],
+                isset($_POST['pay_installments']) ? (array) $_POST['pay_installments'] : []
+            );
         }
 
         // ---------- Garantia ----------
@@ -580,6 +747,8 @@
                 $this->flash("error", "Não foi possível registrar o retorno. Tente novamente.");
             }
 
+            Audit::log("os_garantia", $newId, "Retorno da O.S #".(int) $info['id'].($info['valid'] ? " (na garantia)" : " (garantia vencida)"));
+
             $whatsapp = new WhatsApp();
             $sent = $whatsapp->notifyOrder($newId, $_SESSION['id']);
 
@@ -623,6 +792,8 @@
                 $this->flash("error", "Não foi possível salvar: a O.S não é um retorno em aberto.");
             }
 
+            Audit::log("os_analise", (int) $id, $result == "coberta" ? "Garantia coberta" : "Garantia negada: ".$note);
+
             $this->flash("success", $result == "coberta"
                 ? "Garantia coberta na O.S #".(int) $id.": o serviço sai sem cobrança."
                 : "Garantia negada na O.S #".(int) $id." (".$note."). Informe o valor e envie o orçamento ao cliente.", $result == "negada" ? "/servicos/edit/".(int) $id : "/servicos");
@@ -635,6 +806,11 @@
         }
 
         private function getStockForParts(){
+            // Sem o módulo de estoque, a O.S só aceita peças "fora do estoque"
+            if(!Module::has("estoque")){
+                return [];
+            }
+
             $stock = new Stock();
             $items = $stock->getStock("", $_SESSION['id']);
 
@@ -771,8 +947,39 @@
                 "price" => $price,
                 "notes" => isset($_POST['notes']) ? trim($_POST['notes']) : "",
                 "deadline" => $this->getFormDeadline(),
-                "checklist" => $this->getFormChecklist()
+                "checklist" => $this->getFormChecklist(),
+                "technician" => $this->getFormTechnician()
             ];
+        }
+
+        // Técnico responsável: precisa ser alguém da equipe desta loja
+        private function getFormTechnician(){
+            $id = isset($_POST['technician']) ? (int) $_POST['technician'] : 0;
+
+            if($id <= 0){
+                return null;
+            }
+
+            foreach((new User())->members($_SESSION['id']) as $member){
+                if((int) $member['id'] === $id){
+                    return $id;
+                }
+            }
+
+            return null;
+        }
+
+        // Equipe para o campo "Técnico responsável" (ativos + o atual, se foi desativado)
+        private function teamForForm($current = null){
+            $team = [];
+
+            foreach((new User())->members($_SESSION['id']) as $member){
+                if((int) $member['status'] === 1 || (int) $member['id'] === (int) $current){
+                    $team[] = ["id" => (int) $member['id'], "name" => $member['name'], "role" => $member['store_id'] ? $member['role'] : "dono"];
+                }
+            }
+
+            return $team;
         }
     }
 ?>

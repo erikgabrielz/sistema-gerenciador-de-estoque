@@ -10,7 +10,7 @@
         <div class="avatar"><?php echo $e($initials); ?></div>
         <div>
             <h2><?php echo $e($user['name']); ?></h2>
-            <p class="form-hint">Usuário de acesso: <strong><?php echo $e($user['user']); ?></strong> &middot; <?php echo $user['level'] == 1 ? "Administrador" : "Usuário"; ?></p>
+            <p class="form-hint">Usuário de acesso: <strong><?php echo $e($user['user']); ?></strong> &middot; <?php echo $user['level'] == 1 ? "Administrador" : Access::ROLES[Access::role()]; ?></p>
         </div>
     </div>
 

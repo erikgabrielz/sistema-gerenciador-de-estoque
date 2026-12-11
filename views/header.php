@@ -14,6 +14,9 @@
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/database-magement.css">
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/finance.css">
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/dashboard.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/team.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/cashflow.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/caixa.css">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/select2.css">
     <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/media-queryes.css">
@@ -51,13 +54,44 @@
                                 "/" => ["home.png", "Estoque"],
                                 "/servicos" => ["clipboard.png", "Serviços"],
                                 "/clientes" => ["client.png", "Clientes"],
+                                "/caixa" => ["sell.png", "Caixa"],
                                 "/financeiro" => ["money.png", "Financeiro"],
                                 "/configuracoes" => ["config.png", "Configurações"]
                             ];
 
+                            // Técnico não vê o financeiro
+                            if(!Access::can("financeiro")){
+                                unset($menu["/financeiro"]);
+                            }
+
                             $currentPath = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
                         ?>
+                        <?php if(Branch::multiple()): ?>
+                            <!-- Filial em que a pessoa está trabalhando -->
+                            <form class="branch-switch" method="POST" action="/filiais/trocar" title="Filial de trabalho">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-7h6v7"/></svg>
+                                <select name="branch" onchange="this.form.submit()" aria-label="Filial de trabalho">
+                                    <?php foreach(Branch::accessible() as $headerBranch): ?>
+                                        <option value="<?php echo (int) $headerBranch['id']; ?>" <?php echo (int) $headerBranch['id'] === Branch::current() ? "selected" : ""; ?>><?php echo htmlspecialchars($headerBranch['name']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </form>
+                        <?php endif; ?>
+                        <?php
+                            // Item de módulo não ativo: aparece, mas desabilitado
+                            $menuModules = ["/" => ["estoque"], "/caixa" => ["financeiro", "estoque"], "/financeiro" => ["financeiro"]];
+                        ?>
                         <?php foreach($menu as $path => $link): ?>
+                            <?php
+                                if(isset($menuModules[$path]) && !array_filter($menuModules[$path], ["Module", "has"])):
+                                    $needed = implode(" ou ", array_map(function($k){ return Module::NAMES[$k]; }, $menuModules[$path]));
+                            ?>
+                                <span class="nav-link nav-locked" aria-disabled="true" title="<?php echo htmlspecialchars("Módulo ".$needed." não está ativo".(Access::can("plano") ? " · ative em Configurações > Plano e módulos" : "")); ?>">
+                                    <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/<?php echo $link[0]; ?>" alt=""/>
+                                    <span><?php echo $link[1]; ?></span>
+                                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                                </span>
+                            <?php continue; endif; ?>
                             <?php
                                 // Cadastros auxiliares (/database) ficam dentro de Configurações
                                 $active = $path == "/"
@@ -80,3 +114,17 @@
             </section>
         </nav>
     </header>
+    <?php
+        // Aviso da assinatura para o dono: fatura vencida ou teste acabando
+        if(isset($_SESSION['user-logged']) && !empty($_SESSION['user-logged']) && Access::can("plano") && !Subscription::isAdminStore($_SESSION['id'])){
+            $saas = new Subscription();
+            $saasOverdue = $saas->overdue($_SESSION['id']);
+            $saasEnding = array_filter($saas->storeModules($_SESSION['id']), function($m){ return $m['state'] == "teste" && $m['trial_days_left'] <= 3; });
+            if($saasOverdue){
+                echo '<div class="saas-banner danger">Fatura vencida em '.date("d/m/Y", strtotime($saasOverdue['due_date'])).': os módulos pagos estão bloqueados. <a href="/configuracoes/plano">Ver como pagar</a></div>';
+            }elseif(!empty($saasEnding) && strpos($_SERVER['REQUEST_URI'], "/configuracoes/plano") === false){
+                $first = reset($saasEnding);
+                echo '<div class="saas-banner">Seu teste grátis termina '.($first['trial_days_left'] == 0 ? "hoje" : "em ".$first['trial_days_left']." dia(s)").'. <a href="/configuracoes/plano">Escolher os módulos</a></div>';
+            }
+        }
+    ?>

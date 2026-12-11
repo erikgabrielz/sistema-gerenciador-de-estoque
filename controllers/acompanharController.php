@@ -24,6 +24,12 @@
                 $order = new Order();
                 $data['order'] = $order->getByTrackingCode($data['code']);
 
+                // Loja sem o módulo de acompanhamento: a página não mostra a O.S
+                if(!empty($data['order']) && !Module::has("acompanhamento", $data['order']['user_created'])){
+                    $data['order'] = false;
+                    $data['message'] = "Esta loja não oferece o acompanhamento online. Fale com a loja para saber do seu aparelho.";
+                }
+
                 if(!empty($data['order'])){
                     $data['history'] = $order->getHistory($data['order']['id']);
                     $data['signed'] = (bool) $order->getSignature($data['order']['id']);
@@ -48,6 +54,11 @@
             }
 
             $order = new Order();
+            $found = $order->getByTrackingCode($code);
+            if(empty($found) || !Module::has("acompanhamento", $found['user_created'])){
+                header("Location: /acompanhar/".$code);
+                exit();
+            }
             $result = $order->answerBudget($code, $_POST['decision'] === "aprovar", CLIENT_IP);
 
             // Recado para mostrar na página depois de redirecionar
@@ -65,7 +76,7 @@
             $order = new Order();
             $result = $order->getByTrackingCode(preg_replace("/[^A-Za-z0-9]/", "", $code));
 
-            echo json_encode(empty($result) ? ["found" => false] : [
+            echo json_encode(empty($result) || !Module::has("acompanhamento", $result['user_created']) ? ["found" => false] : [
                 "found" => true,
                 "status" => $result['status'],
                 "updated" => count($order->getHistory($result['id']))
@@ -80,7 +91,7 @@
             $order = new Order();
             $basic = $code === "" ? false : $order->getByTrackingCode($code);
 
-            if(empty($basic)){
+            if(empty($basic) || !Module::has("acompanhamento", $basic['user_created'])){
                 return false;
             }
 

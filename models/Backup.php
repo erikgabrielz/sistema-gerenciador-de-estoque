@@ -3,6 +3,40 @@
     // Gera uma cópia do banco de dados em SQL (Configurações > Backup)
     class Backup extends Model{
 
+        // Pasta dos backups automáticos: FORA do site (ex.: C:\xampp\backups), para ninguém baixar pela internet
+        public static function dir(){
+            $custom = getenv("MANUTENCAOPRO_BACKUP_DIR");
+            return $custom ?: dirname(__DIR__, 2).DIRECTORY_SEPARATOR."backups";
+        }
+
+        public static function statusFile(){
+            return self::dir().DIRECTORY_SEPARATOR."ultimo-backup.json";
+        }
+
+        // Grava o banco inteiro compactado (.sql.gz) e mantém só os $keep mais recentes
+        public function saveToDisk($keep = 14){
+            $dir = self::dir();
+            if(!is_dir($dir) && !@mkdir($dir, 0700, true)){
+                throw new RuntimeException("Não foi possível criar a pasta ".$dir);
+            }
+
+            $file = $dir.DIRECTORY_SEPARATOR."backup-".date("Y-m-d-His").".sql.gz";
+            $sql = $this->dump();
+            if(file_put_contents($file, gzencode($sql, 6)) === false){
+                throw new RuntimeException("Não foi possível gravar ".$file);
+            }
+
+            $files = glob($dir.DIRECTORY_SEPARATOR."backup-*.sql.gz");
+            rsort($files);
+            foreach(array_slice($files, $keep) as $old){
+                @unlink($old);
+            }
+
+            $status = ["file" => basename($file), "size" => filesize($file), "date" => date("Y-m-d H:i:s"), "kept" => min(count($files), $keep), "dir" => $dir];
+            file_put_contents(self::statusFile(), json_encode($status));
+            return $status;
+        }
+
         public function dump(){
             global $config;
 
@@ -70,6 +104,9 @@
 
         // Todos os dados da loja, sem dados de outras lojas nem senhas
         public function exportStore($user_id){
+            // Garante que as tabelas novas existam antes de exportar
+            new PosSale(); new StockPurchase(); new CashSession(); new Subscription(); new Audit(); new Branch(); new Partnership();
+
             $user = [":user" => (int) $user_id];
             $orders = "SELECT id FROM orders WHERE user_created = :user";
 
@@ -77,6 +114,22 @@
                 "sistema" => APP_NAME,
                 "gerado_em" => date("c"),
                 "conta" => $this->rows("SELECT id, name, email, user, created FROM users WHERE id = :user", $user),
+                "equipe" => $this->rows("SELECT id, name, email, user, role, status, created FROM users WHERE store_id = :user ORDER BY id", $user),
+                "parcerias" => $this->rows("SELECT id, owner_store, partner_store, status, branches, show_quantity, show_price, note, created, revoked_at, views, last_view FROM partnerships WHERE owner_store = :user OR partner_store = :user2 ORDER BY id", $user + [":user2" => (int) $user_id]),
+                "filiais" => $this->rows("SELECT * FROM branches WHERE store_id = :user ORDER BY id", $user),
+                "transferencias" => $this->rows("SELECT * FROM stock_transfers WHERE store_id = :user ORDER BY id", $user),
+                "itens_transferencias" => $this->rows("SELECT i.* FROM stock_transfer_items i INNER JOIN stock_transfers t ON t.id = i.transfer_id WHERE t.store_id = :user ORDER BY i.id", $user),
+                "pagamentos" => $this->rows("SELECT * FROM payments WHERE store_id = :user ORDER BY id", $user),
+                "caixas" => $this->rows("SELECT * FROM cash_sessions WHERE store_id = :user ORDER BY id", $user),
+                "sangrias_e_suprimentos" => $this->rows("SELECT * FROM cash_moves WHERE store_id = :user ORDER BY id", $user),
+                "fluxo_de_caixa" => $this->rows("SELECT * FROM cash_entries WHERE store_id = :user ORDER BY id", $user),
+                "vendas_pdv" => $this->rows("SELECT * FROM pos_sales WHERE store_id = :user ORDER BY id", $user),
+                "itens_vendas_pdv" => $this->rows("SELECT i.* FROM pos_sale_items i INNER JOIN pos_sales v ON v.id = i.sale_id WHERE v.store_id = :user ORDER BY i.id", $user),
+                "compras" => $this->rows("SELECT * FROM stock_purchases WHERE store_id = :user ORDER BY id", $user),
+                "itens_compras" => $this->rows("SELECT i.* FROM stock_purchase_items i INNER JOIN stock_purchases p ON p.id = i.purchase_id WHERE p.store_id = :user ORDER BY i.id", $user),
+                "movimentacao_estoque" => $this->rows("SELECT * FROM stock_movements WHERE store_id = :user ORDER BY id", $user),
+                "faturas_assinatura" => $this->rows("SELECT * FROM invoices WHERE store_id = :user ORDER BY id", $user),
+                "registro_de_atividades" => $this->rows("SELECT a.created, u.name AS pessoa, a.action, a.entity_id, a.details, a.ip FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.store_id = :user ORDER BY a.id", $user),
                 "configuracoes" => array_values(array_filter($this->rows("SELECT name, value FROM settings WHERE user_id = :user", $user), function($row){
                     return !in_array($row['name'], ["smtp_pass"]);
                 })),
@@ -85,7 +138,7 @@
                 "pecas_das_os" => $this->rows("SELECT * FROM order_parts WHERE order_id IN (".$orders.") ORDER BY id", $user),
                 "historico_das_os" => $this->rows("SELECT * FROM order_history WHERE order_id IN (".$orders.") ORDER BY id", $user),
                 "fotos_das_os" => $this->rows("SELECT id, order_id, file, created_at FROM order_photos WHERE order_id IN (".$orders.") ORDER BY id", $user),
-                "assinaturas" => $this->rows("SELECT order_id, name, document, ip, agent, hash, created FROM order_signatures WHERE order_id IN (".$orders.") ORDER BY id", $user),
+                "assinaturas" => $this->rows("SELECT order_id, image, name, document, ip, agent, hash, created FROM order_signatures WHERE order_id IN (".$orders.") ORDER BY id", $user),
                 "estoque" => $this->rows("SELECT * FROM stock WHERE user_created = :user ORDER BY id", $user),
                 "vendas" => $this->rows("SELECT * FROM sales WHERE user_sale = :user ORDER BY id", $user),
                 "mensagens_whatsapp" => $this->rows("SELECT * FROM whatsapp_log WHERE user_id = :user ORDER BY id", $user)
