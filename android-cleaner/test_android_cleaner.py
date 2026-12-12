@@ -779,3 +779,21 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServerAddressTests(unittest.TestCase):
+    def test_default_and_overrides(self):
+        import android_cleaner
+        self.assertEqual(android_cleaner.valid_server("https://manutencaopro.unaux.com/"), "https://manutencaopro.unaux.com")
+        self.assertEqual(android_cleaner.valid_server("http://evil.com"), "")
+        self.assertEqual(android_cleaner.valid_server("http://localhost"), "http://localhost")
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(android_cleaner, "program_folder", return_value=folder), patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("MANUTENCAOPRO_SERVIDOR", None)
+                self.assertEqual(android_cleaner.resolve_server(), android_cleaner.PLATFORM_URL)
+                with open(os.path.join(folder, "servidor.txt"), "w", encoding="utf-8") as f:
+                    f.write("# endereço da plataforma\nhttps://novo.exemplo.com\n")
+                self.assertEqual(android_cleaner.resolve_server(), "https://novo.exemplo.com")
+                os.environ["MANUTENCAOPRO_SERVIDOR"] = "http://localhost"
+                self.assertEqual(android_cleaner.resolve_server(), "http://localhost")
+                os.environ.pop("MANUTENCAOPRO_SERVIDOR", None)

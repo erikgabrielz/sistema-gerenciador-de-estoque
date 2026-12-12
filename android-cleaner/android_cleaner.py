@@ -41,9 +41,44 @@ from license_check import (
 )
 
 
-# Endereço fixo da plataforma. Para testar com o XAMPP, defina a variável de ambiente
-# MANUTENCAOPRO_SERVIDOR=http://localhost antes de abrir o app.
-DEFAULT_SERVER = os.environ.get("MANUTENCAOPRO_SERVIDOR", "").strip() or "https://estoque.unaux.com"
+# Endereço da plataforma. Ordem: variável de ambiente MANUTENCAOPRO_SERVIDOR (testes com o XAMPP),
+# arquivo servidor.txt ao lado do programa (para trocar de domínio sem gerar o .exe de novo) e o padrão.
+# Trocar o endereço não libera o app: a licença continua tendo que ser assinada pela plataforma.
+PLATFORM_URL = "https://manutencaopro.unaux.com"
+
+
+def program_folder():
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def valid_server(value):
+    value = (value or "").strip().rstrip("/")
+    if re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?", value) or re.fullmatch(r"http://(localhost|127\.0\.0\.1)(:\d+)?", value):
+        return value
+    return ""
+
+
+def resolve_server():
+    from_env = valid_server(os.environ.get("MANUTENCAOPRO_SERVIDOR", ""))
+    if from_env:
+        return from_env
+    try:
+        with open(os.path.join(program_folder(), "servidor.txt"), encoding="utf-8-sig") as config_file:
+            for line in config_file:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    from_file = valid_server(line)
+                    if from_file:
+                        return from_file
+                    break
+    except OSError:
+        pass
+    return PLATFORM_URL
+
+
+DEFAULT_SERVER = resolve_server()
 PACKAGE_PATTERN = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+")
 SERIAL_PATTERN = re.compile(r"[A-Za-z0-9._:-]+")
 HIDDEN_PROCESS_FLAGS = (
@@ -1133,7 +1168,8 @@ class AndroidCleaner:
             auth_actions,
             text=(
                 "O navegador abre no sistema: entre com sua conta e confirme. A licença fica presa a este "
-                "computador e vale por alguns dias, mesmo sem internet. Para usar em outro PC, peça a troca no sistema."
+                "computador e vale por alguns dias, mesmo sem internet. Para usar em outro PC, peça a troca no sistema.\n"
+                "Plataforma: " + re.sub(r"^https?://", "", DEFAULT_SERVER)
             ),
             font=("Segoe UI", 10),
             text_color=self.colors["muted"],

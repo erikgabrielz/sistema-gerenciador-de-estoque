@@ -44,7 +44,7 @@ if errorlevel 1 (
 
 %PYTHON% -m PyInstaller --clean --noconfirm --onefile --windowed --name AssistenteLimpezaAndroid ^
     --collect-all customtkinter ^
-    --hidden-import adware_rules %AAPT2_ARG% ^
+    --hidden-import adware_rules --hidden-import license_check %AAPT2_ARG% ^
     --add-binary "platform-tools\adb.exe;platform-tools" ^
     --add-binary "platform-tools\AdbWinApi.dll;platform-tools" ^
     --add-binary "platform-tools\AdbWinUsbApi.dll;platform-tools" ^
