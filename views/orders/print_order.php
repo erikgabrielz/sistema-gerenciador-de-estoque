@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo $title; ?></title>
     <link rel="shortcut icon" href="<?php echo Setting::logoUrl(); ?>" />
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/print-order.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/print-order.css"); ?>">
 </head>
 <body>
     <?php

@@ -4,8 +4,10 @@ $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $toolsDirectory = Join-Path $projectRoot "tools"
 $aaptDestination = Join-Path $toolsDirectory "aapt.exe"
 $noticeDestination = Join-Path $toolsDirectory "NOTICE-Android-Build-Tools.txt"
+$aapt2Destination = Join-Path $toolsDirectory "aapt2.exe"
 
-if ((Test-Path -LiteralPath $aaptDestination) -and (Test-Path -LiteralPath $noticeDestination)) {
+# aapt2.exe é opcional: lê APKs mais novos que o aapt.exe não entende
+if ((Test-Path -LiteralPath $aaptDestination) -and (Test-Path -LiteralPath $noticeDestination) -and (Test-Path -LiteralPath $aapt2Destination)) {
     exit 0
 }
 
@@ -62,6 +64,10 @@ if (-not $aaptSourceDirectory) {
         }
         Copy-Item -LiteralPath $aaptFile.FullName -Destination $aaptDestination -Force
         Copy-Item -LiteralPath $noticeSource -Destination $noticeDestination -Force
+        $aapt2Source = Join-Path $aaptSourceDirectory "aapt2.exe"
+        if (Test-Path -LiteralPath $aapt2Source) {
+            Copy-Item -LiteralPath $aapt2Source -Destination $aapt2Destination -Force
+        }
         exit 0
     }
     finally {
@@ -81,3 +87,7 @@ if (-not (Test-Path -LiteralPath $noticeSource)) {
 
 Copy-Item -LiteralPath (Join-Path $aaptSourceDirectory "aapt.exe") -Destination $aaptDestination -Force
 Copy-Item -LiteralPath $noticeSource -Destination $noticeDestination -Force
+$aapt2Source = Join-Path $aaptSourceDirectory "aapt2.exe"
+if (Test-Path -LiteralPath $aapt2Source) {
+    Copy-Item -LiteralPath $aapt2Source -Destination $aapt2Destination -Force
+}

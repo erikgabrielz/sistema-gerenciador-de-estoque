@@ -516,7 +516,7 @@ body.modal-open{
 
 /* Cadastro rápido */
 .quick-form{
-    .label:first-child{
+    > .label:first-child{
         margin-top: 0;
     }
 
@@ -543,6 +543,11 @@ body.modal-open{
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+
+    /* Coluna não estica por causa de texto comprido (erro do WhatsApp, links) */
+    > *{
+        min-width: 0;
+    }
 }
 
 .details-card{
@@ -675,6 +680,16 @@ body.modal-open{
     small{
         color: var(--font-color-1);
         white-space: nowrap;
+    }
+
+    li > span{
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    li > span small{
+        display: block;
+        white-space: normal;
     }
 }
 

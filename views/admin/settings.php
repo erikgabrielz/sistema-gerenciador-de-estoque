@@ -23,6 +23,10 @@
                     <div><label class="label">E-mail de contato / privacidade</label><input class="input" name="saas_company_email" value="<?php echo $e($c['saas_company_email']); ?>" maxlength="120" /></div>
                     <div><label class="label">Cidade/UF (foro)</label><input class="input" name="saas_company_city" value="<?php echo $e($c['saas_company_city']); ?>" maxlength="80" /></div>
                 </div>
+                <h3 class="panel-subtitle">App de remoção de vírus</h3>
+                <label class="label" for="antivirus_download_url">Link de download do instalador (.exe)</label>
+                <input class="input" type="url" id="antivirus_download_url" name="antivirus_download_url" value="<?php echo $e($c['antivirus_download_url']); ?>" maxlength="500" placeholder="https://drive.google.com/uc?export=download&id=..." />
+                <small class="form-hint">A hospedagem gratuita apaga arquivos acima de 10 MB e o app tem cerca de 35 MB. Envie o AssistenteLimpezaAndroid.exe para o Google Drive (ou GitHub, Dropbox), compartilhe como "qualquer pessoa com o link" e cole aqui. O botão de baixar só aparece para lojas com o módulo ativo; sem pagar, o app não libera (licença presa ao computador).</small>
                 <label class="switch-row"><span><strong>Cadastro de lojas aberto</strong><small>Mostra "Criar conta grátis" no login e libera a página /cadastro.</small></span><input type="checkbox" class="switch" name="saas_signup_open" value="1" <?php echo $c['saas_signup_open'] === "1" ? "checked" : ""; ?> /></label>
                 <button class="button button-primary" type="submit">Salvar</button>
             </form>

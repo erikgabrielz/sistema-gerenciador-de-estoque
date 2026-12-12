@@ -138,5 +138,5 @@
 <?php endif; ?>
 </section>
 
-<script src="<?php echo BASE_URL; ?>/assets/js/caixa.js"></script>
+<script src="<?php echo Asset::url("/assets/js/caixa.js"); ?>"></script>
 <?php require_once("views/footer.php"); ?>

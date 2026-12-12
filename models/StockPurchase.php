@@ -48,8 +48,8 @@
         public function create($supplierId, $invoice, $date, $items, $payment, $notes = ""){
             $store = (int) $_SESSION['id'];
             $read = $this->connect->prepare("
-                SELECT s.quantity, s.price, TRIM(CONCAT(c.category, ' ', p.product, ' ', b.brand)) AS description
-                FROM stock s INNER JOIN categories c ON c.id = s.category INNER JOIN products p ON p.id = s.product INNER JOIN brands b ON b.id = s.brand
+                SELECT s.quantity, s.price, TRIM(CONCAT_WS(' ', c.category, p.product, b.brand)) AS description
+                FROM stock s LEFT JOIN categories c ON c.id = s.category LEFT JOIN products p ON p.id = s.product LEFT JOIN brands b ON b.id = s.brand
                 WHERE s.id = :id AND s.user_created = :store AND ".Branch::sqlCurrent("s.branch_id")." FOR UPDATE
             ");
             $update = $this->connect->prepare("UPDATE stock SET quantity = quantity + :qty, price = :cost WHERE id = :id AND user_created = :store");

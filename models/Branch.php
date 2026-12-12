@@ -305,7 +305,7 @@
             $take = $this->connect->prepare("UPDATE stock SET quantity = quantity - :q WHERE id = :id AND quantity >= :q2");
             $give = $this->connect->prepare("UPDATE stock SET quantity = quantity + :q WHERE id = :id");
             $create = $this->connect->prepare("INSERT INTO stock (brand, category, product, supplier, type, extra, price, quantity, user_created, branch_id, sale_price, min_quantity) VALUES (:brand, :category, :product, :supplier, :type, :extra, :price, 0, :s, :b, :sale, :min)");
-            $desc = $this->connect->prepare("SELECT TRIM(CONCAT(c.category, ' ', p.product, ' ', br.brand)) FROM stock s INNER JOIN categories c ON c.id = s.category INNER JOIN products p ON p.id = s.product INNER JOIN brands br ON br.id = s.brand WHERE s.id = :id");
+            $desc = $this->connect->prepare("SELECT TRIM(CONCAT_WS(' ', c.category, p.product, br.brand)) FROM stock s LEFT JOIN categories c ON c.id = s.category LEFT JOIN products p ON p.id = s.product LEFT JOIN brands br ON br.id = s.brand WHERE s.id = :id");
 
             try{
                 $this->connect->beginTransaction();

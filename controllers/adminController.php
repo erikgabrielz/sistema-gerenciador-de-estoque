@@ -38,6 +38,7 @@
             $data['mrr'] = $sub->mrr();
             $data['open'] = $sub->invoices(null, "aberta");
             $data['requests'] = $sub->pendingRequests();
+            $data['swaps'] = class_exists("ModuleAccess") ? (new ModuleAccess())->swapRequests() : [];
             $data['backup'] = $this->lastBackup();
             $data['title'] = "Administração - ".APP_NAME;
             $this->view("stores", $data, "lojas");
@@ -115,8 +116,17 @@
         public function liberarComputador($store = ""){
             $this->guard(true);
             $removed = (new ModuleAccess())->releaseDevice((int) $store);
+            (new Setting())->save((int) $store, ["antivirus_swap_requested" => ""]);
             AdminNotice::send((int) $store, "antivirus", "dispositivo", "App de remoção de vírus: computador desvinculado".($removed ? "" : " (nenhum estava vinculado)"));
             $this->flash("success", $removed ? "Computador desvinculado. A loja pode entrar no app em outro PC." : "Nenhum computador estava vinculado.", "/admin/loja/".(int) $store);
+        }
+
+        // Recusa o pedido de troca: o computador atual continua vinculado
+        public function recusarTroca($store = ""){
+            $this->guard(true);
+            (new Setting())->save((int) $store, ["antivirus_swap_requested" => ""]);
+            AdminNotice::send((int) $store, "antivirus", "dispositivo", "App de remoção de vírus: pedido de troca de computador recusado (o computador atual continua vinculado)");
+            $this->flash("success", "Pedido de troca recusado. O computador atual continua vinculado.", "/admin/loja/".(int) $store);
         }
 
         public function avisos(){
@@ -126,6 +136,93 @@
             $model->markAllRead();
             $data['title'] = "Avisos - Administração";
             $this->view("notices", $data, "avisos");
+        }
+
+        // Sininho do cabeçalho: últimos avisos com as ações que ainda fazem sentido
+        public function avisosDados(){
+            header("Content-Type: application/json; charset=utf-8");
+            header("Cache-Control: no-store, private");
+            if(!$this->validLogin() || (int) ($_SESSION['level'] ?? 0) !== 1){
+                http_response_code(403);
+                echo json_encode(["ok" => false]);
+                exit();
+            }
+            if(empty($_SESSION['admin_csrf'])){
+                $_SESSION['admin_csrf'] = bin2hex(random_bytes(32));
+            }
+
+            $model = new AdminNotice();
+            $sub = new Subscription();
+            $pending = [];
+            foreach($sub->pendingRequests() as $r){
+                $pending[(int) $r['store_id']."|".$r['module_key']] = true;
+            }
+            $swaps = [];
+            foreach((new ModuleAccess())->swapRequests() as $w){
+                $swaps[(int) $w['store_id']] = true;
+            }
+
+            $items = [];
+            $done = [];
+            foreach($model->latest(30) as $n){
+                $store = (int) $n['store_id'];
+                $text = preg_replace("/^.*?\(#\d+\): /", "", preg_replace("/ · por [^·]*$/", "", $n['message']));
+                $text = preg_replace("/ · libere em Administração > Lojas$/u", "", $text);
+                $actions = [];
+                $link = "/admin/loja/".$store;
+
+                // Ações só no aviso mais recente de cada pedido ainda em aberto
+                if($n['action'] === "troca_pc" && !empty($swaps[$store]) && empty($done["swap".$store]) && strpos($text, "Pediu") === 0){
+                    $done["swap".$store] = true;
+                    $actions[] = ["label" => "Liberar troca", "url" => "/admin/liberarComputador/".$store, "primary" => true, "confirm" => "Liberar a troca de computador desta loja?"];
+                    $actions[] = ["label" => "Recusar", "url" => "/admin/recusarTroca/".$store, "confirm" => "Recusar o pedido de troca? O computador atual continua vinculado."];
+                    $link = "/admin/loja/".$store."#app-antivirus";
+                }elseif($n['action'] === "request" && $n['module_key'] !== "" && !empty($pending[$store."|".$n['module_key']]) && empty($done["req".$store.$n['module_key']])){
+                    $done["req".$store.$n['module_key']] = true;
+                    $actions[] = ["label" => "Aprovar (pago)", "url" => "/admin/modulo/".$store."/".$n['module_key'], "fields" => ["status" => "approve"], "primary" => true, "confirm" => "Confirmar o pagamento e ativar o módulo?"];
+                    $actions[] = ["label" => "Recusar", "url" => "/admin/modulo/".$store."/".$n['module_key'], "fields" => ["status" => "deny"], "confirm" => "Recusar o pedido do módulo?"];
+                }elseif(in_array($n['action'], ["fatura", "bloqueio"]) && preg_match("/Fatura #(\d+)/", $text, $m)){
+                    $link = "/admin/fatura/".(int) $m[1];
+                }
+
+                $items[] = [
+                    "id" => (int) $n['id'],
+                    "store" => $n['store_name'] ?: "Loja #".$store,
+                    "text" => $text,
+                    "when" => date("d/m H:i", strtotime($n['created'])),
+                    "actor" => $n['actor_name'],
+                    "unread" => empty($n['read_at']),
+                    "link" => $link,
+                    "actions" => $actions
+                ];
+            }
+
+            echo json_encode(["ok" => true, "unread" => $model->unread(), "csrf" => $_SESSION['admin_csrf'], "items" => $items], JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+
+        public function avisosLidos(){
+            header("Content-Type: application/json; charset=utf-8");
+            if(!$this->validLogin() || (int) ($_SESSION['level'] ?? 0) !== 1 || $_SERVER['REQUEST_METHOD'] !== "POST"
+                || empty($_SESSION['admin_csrf']) || !hash_equals($_SESSION['admin_csrf'], (string) ($_POST['csrf_token'] ?? ""))){
+                http_response_code(403);
+                echo json_encode(["ok" => false]);
+                exit();
+            }
+            (new AdminNotice())->markAllRead();
+            echo json_encode(["ok" => true]);
+        }
+
+        // Sininho: apaga todos os avisos (os pedidos em aberto continuam na página de cada loja)
+        public function avisosApagar(){
+            header("Content-Type: application/json; charset=utf-8");
+            if(!$this->validLogin() || (int) ($_SESSION['level'] ?? 0) !== 1 || $_SERVER['REQUEST_METHOD'] !== "POST"
+                || empty($_SESSION['admin_csrf']) || !hash_equals($_SESSION['admin_csrf'], (string) ($_POST['csrf_token'] ?? ""))){
+                http_response_code(403);
+                echo json_encode(["ok" => false]);
+                exit();
+            }
+            $removed = (new AdminNotice())->deleteAll();
+            echo json_encode(["ok" => true, "removed" => (int) $removed]);
         }
 
         // Bloquear / liberar o acesso da loja inteira
@@ -218,6 +315,11 @@
 
         public function salvarConfig(){
             $this->guard(true);
+            // Link do instalador do app (o .exe passa de 10 MB, o limite de arquivo da hospedagem gratuita)
+            $download = trim((string) ($_POST['antivirus_download_url'] ?? ""));
+            if($download !== "" && (!filter_var($download, FILTER_VALIDATE_URL) || stripos($download, "https://") !== 0 || strlen($download) > 500)){
+                $this->flash("error", "O link de download do app precisa ser um endereço https:// válido.", "/admin/configuracoes");
+            }
             (new Setting())->save(0, [
                 "saas_trial_days" => (string) max(0, min(90, (int) ($_POST['saas_trial_days'] ?? 14))),
                 "saas_billing_day" => (string) max(1, min(28, (int) ($_POST['saas_billing_day'] ?? 10))),
@@ -230,7 +332,8 @@
                 "saas_company_name" => mb_substr(trim((string) ($_POST['saas_company_name'] ?? "")), 0, 120),
                 "saas_company_doc" => mb_substr(trim((string) ($_POST['saas_company_doc'] ?? "")), 0, 30),
                 "saas_company_email" => mb_substr(trim((string) ($_POST['saas_company_email'] ?? "")), 0, 120),
-                "saas_company_city" => mb_substr(trim((string) ($_POST['saas_company_city'] ?? "")), 0, 80)
+                "saas_company_city" => mb_substr(trim((string) ($_POST['saas_company_city'] ?? "")), 0, 80),
+                "antivirus_download_url" => $download
             ]);
             $this->flash("success", "Configurações salvas.", "/admin/configuracoes");
         }

@@ -26,6 +26,13 @@
         </article>
     <?php endif; ?>
 
+    <?php if(!empty($swaps)): ?>
+        <article class="cash-hint admin-requests">
+            <div><strong><?php echo count($swaps); ?> pedido(s) de troca de computador do app de remoção de vírus</strong>
+            <small><?php foreach($swaps as $i => $w): ?><?php echo $i ? " · " : ""; ?><a href="/admin/loja/<?php echo (int) $w['store_id']; ?>#app-antivirus" style="color:#93c5fd"><?php echo $e($w['store_name']); ?></a><?php echo $w['device_name'] ? " (".$e($w['device_name']).")" : ""; ?> em <?php echo date("d/m H:i", strtotime($w['requested_at'])); ?><?php endforeach; ?></small></div>
+        </article>
+    <?php endif; ?>
+
     <div class="finance-grid">
         <article class="panel finance-orders">
             <div class="report-table">

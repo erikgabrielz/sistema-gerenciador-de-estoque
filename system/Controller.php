@@ -21,7 +21,12 @@
                     $_SESSION['role'] = !empty($session['store_id']) ? $session['role'] : "dono";
 
                     // Filiais: cria a estrutura (1ª vez) e define a filial de trabalho
-                    new Branch();
+                    $branch = new Branch();
+                    // Uma vez por sessão: garante a Matriz e põe nela o que ficou sem filial (ex.: dados antigos importados)
+                    if(empty($_SESSION['branch_checked'])){
+                        $branch->ensureMain($_SESSION['id']);
+                        $_SESSION['branch_checked'] = 1;
+                    }
                     Branch::current();
                     $_SESSION["user-logged"] = $session['user'];
                     $_SESSION["name"] = $session['name'];
@@ -44,4 +49,4 @@
             return $response;
         }
     }
-?>
+?>

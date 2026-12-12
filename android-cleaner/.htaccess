@@ -1,0 +1,9 @@
+# Código e instalador do app: não ficam acessíveis direto pela web.
+# O instalador é baixado pelo sistema (Configurações > Remoção de vírus), só por lojas com o módulo ativo.
+<IfModule mod_authz_core.c>
+Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+Order allow,deny
+Deny from all
+</IfModule>

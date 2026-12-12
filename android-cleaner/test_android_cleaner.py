@@ -37,6 +37,7 @@ from android_cleaner import (
     run_aapt,
     uninstall_command,
 )
+from adware_rules import assess_app, guide_text
 from desktop_auth import clear_session, load_session, save_session
 
 
@@ -484,6 +485,7 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
             *args,
             progress_callback=None,
             permissions_callback=None,
+            **_kwargs,
         ):
             resolved_paths.update(args[3])
             progress_callback(1, 1, "com.example.app", "Example app", None)
@@ -521,58 +523,69 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
             events.append(cleaner.results.get_nowait())
         self.assertEqual(
             [event[0] for event in events],
-            ["scan_started", "scan_progress", "scan_phase"],
+            ["scan_started", "scan_progress", "scan_phase", "scan_phase"],
         )
+        self.assertIn("assessments", result)
+        self.assertEqual(result["assessments"]["com.example.app"]["level"], "baixo")
 
-    def test_packages_loaded_automatically_removes_matching_app_names(self):
+    def _loaded_cleaner(self, removed):
         cleaner = AndroidCleaner.__new__(AndroidCleaner)
         cleaner.app_labels = {}
         cleaner.app_icons = {}
-        inserted = []
-        cleaner.app_list = SimpleNamespace(
-            get_children=lambda: (),
-            delete=lambda *_items: None,
-            insert=lambda *_args, **kwargs: inserted.append(kwargs),
-        )
+        cleaner.filter_mode = "suspeitos"
         cleaner.app_count = SimpleNamespace(set=lambda _value: None)
         cleaner.status = SimpleNamespace(set=lambda _value: None)
+        cleaner.safe_mode_banner = SimpleNamespace(grid=lambda: None, grid_remove=lambda: None)
+        cleaner._update_filter_labels = lambda: None
+        cleaner._render_app_list = lambda: None
+        cleaner._show_app_details = lambda: None
         cleaner._finish_scan_progress = lambda: None
+        cleaner._remove_packages = lambda packages, automatic=False: removed.append((packages, automatic))
+        return cleaner
+
+    def test_packages_loaded_sorts_by_risk_and_removes_untrusted_clean_apps(self):
         removed = []
-        cleaner._remove_packages = lambda packages, automatic=False: removed.append(
-            (packages, automatic)
-        )
+        cleaner = self._loaded_cleaner(removed)
+        packages = ["com.whatsapp", "com.junk.cleaner", "com.example.notes"]
         scan_result = {
-            "packages": ["com.example.app"],
-            "labels": {"com.example.app": "Example app"},
-            "metrics": {
-                "com.example.app": {
-                    "usage": None,
-                    "notifications": None,
-                    "battery": None,
-                }
-            },
+            "packages": packages,
+            "labels": {"com.whatsapp": "WhatsApp", "com.junk.cleaner": "Super Cleaner", "com.example.notes": "Notas"},
+            "metrics": {package: {"usage": None, "notifications": None, "battery": None} for package in packages},
             "available": [],
             "warnings": [],
-            "risks": {
-                "com.example.app": assess_adware_risk(
-                    [
-                        "android.permission.SYSTEM_ALERT_WINDOW",
-                        "android.permission.RECEIVE_BOOT_COMPLETED",
-                    ],
-                    is_system=False,
-                )
+            "assessments": {
+                "com.whatsapp": assess_app({"package": "com.whatsapp", "installer": "com.android.vending"}),
+                "com.junk.cleaner": assess_app({
+                    "package": "com.junk.cleaner", "label": "Super Cleaner",
+                    "installer": "com.google.android.packageinstaller", "has_launcher": False, "overlay_granted": True,
+                }),
+                "com.example.notes": assess_app({"package": "com.example.notes", "installer": "com.android.vending"}),
             },
         }
+        cleaner._packages_loaded(scan_result, None)
+        self.assertEqual(cleaner.all_packages[0], "com.junk.cleaner")
+        self.assertEqual(cleaner.all_packages[-1], "com.whatsapp")
+        self.assertEqual(removed, [(["com.junk.cleaner"], True)])
+        self.assertEqual(cleaner.filter_mode, "suspeitos")
 
+    def test_packages_loaded_never_auto_removes_trusted_or_factory_apps(self):
+        removed = []
+        cleaner = self._loaded_cleaner(removed)
+        packages = ["com.samsung.android.cleaner", "com.example.notes"]
+        scan_result = {
+            "packages": packages,
+            "labels": {"com.samsung.android.cleaner": "Device Clean", "com.example.notes": "Notas"},
+            "metrics": {package: {"usage": None, "notifications": None, "battery": None} for package in packages},
+            "available": [],
+            "warnings": [],
+            "assessments": {
+                "com.samsung.android.cleaner": assess_app({"package": "com.samsung.android.cleaner", "label": "Device Clean"}),
+                "com.example.notes": assess_app({"package": "com.example.notes", "installer": "com.android.vending"}),
+            },
+        }
         cleaner._packages_loaded(scan_result, None)
         self.assertEqual(removed, [])
-        self.assertEqual(inserted[-1]["tags"], ("adware_suspect",))
-
-        scan_result["labels"] = {"com.example.app": "Example Cleaner"}
-        scan_result["risks"]["com.example.app"] = assess_adware_risk([])
-        cleaner._packages_loaded(scan_result, None)
-        self.assertEqual(removed, [(["com.example.app"], True)])
-        self.assertEqual(inserted[-1]["tags"], ())
+        self.assertEqual(cleaner.filter_mode, "suspeitos")
 
     def test_automatic_removal_notice_lists_display_names(self):
         status = {}
@@ -735,15 +748,12 @@ class AndroidCleanerHelpersTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             uninstall_command("adb.exe", "R58N123", "com.example.app;reboot")
 
-    def test_adware_recovery_guide_explains_safe_mode_without_adb(self):
-        cleaner = AndroidCleaner.__new__(AndroidCleaner)
-        cleaner.root = None
-
-        with patch("android_cleaner.messagebox.showinfo") as showinfo:
-            cleaner.show_adware_recovery_guide()
-
-        self.assertIn("Modo de segurança", showinfo.call_args.args[1])
-        self.assertIn("Depuração USB não pode ser ativada remotamente", showinfo.call_args.args[1])
+    def test_recovery_guide_explains_safe_mode_and_samsung_auto_blocker(self):
+        text = guide_text("Samsung")
+        self.assertIn("Modo de segurança", text)
+        self.assertIn("Depuração USB não pode ser ativada remotamente", text)
+        self.assertIn("Bloqueador automático", text)
+        self.assertIn("Depuração USB", guide_text("Marca desconhecida"))
 
     def test_saved_session_round_trip_and_clear(self):
         session = {

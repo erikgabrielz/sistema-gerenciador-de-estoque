@@ -190,11 +190,36 @@
                         <?php echo $partName." · R$ ".number_format($item['price'], 2, ",", ".")." · ".($item['quantity'] > 0 ? $item['quantity']." em estoque" : "sem estoque"); ?>
                     </option>
                 <?php endforeach; ?>
+                <?php
+                    // Peças de parceiros que liberaram o uso: valor = preço de venda deles (ou o custo, se não tiver preço de venda); baixa no estoque deles ao concluir
+                    $byPartner = [];
+                    foreach(($partnerStock ?? []) as $item){ $byPartner[$item['partner_name']][] = $item; }
+                ?>
+                <?php foreach($byPartner as $partnerName => $items): ?>
+                    <optgroup label="<?php echo htmlspecialchars("Estoque de ".$partnerName); ?>">
+                        <?php foreach($items as $item): ?>
+                            <?php $partName = htmlspecialchars($item['description'].(stripos((string) $item['type'], "aplica") === false && $item['type'] ? " (".$item['type'].")" : "")); ?>
+                            <option value="p<?php echo (int) $item['id']; ?>"
+                                data-name="<?php echo $partName; ?>"
+                                data-partner="<?php echo htmlspecialchars($partnerName); ?>"
+                                data-price="<?php echo (float) $item['price']; ?>"
+                                data-qty="<?php echo (int) $item['show_quantity'] ? (int) $item['quantity'] : 99; ?>">
+                                <?php echo $partName." · R$ ".number_format((float) $item['price'], 2, ",", ".")." · ".((int) $item['show_quantity'] ? (int) $item['quantity']." no parceiro" : "disponível no parceiro"); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </optgroup>
+                <?php endforeach; ?>
             </select>
             <input class="input" type="number" id="part-qty" min="1" max="99" value="1" aria-label="Quantidade" />
             <button class="button" type="button" id="add-part">Adicionar</button>
         </div>
         <div class="validate-message" id="part-message"></div>
+        <?php if(!empty($partnerStock)): ?>
+            <p class="form-hint">Peças de parceiros (grupo "Estoque de...") ficam reservadas ao salvar a O.S e a loja parceira recebe no WhatsApp a peça, o valor e o seu contato. Se a peça sair da O.S ou a O.S for cancelada, ela é avisada de novo. A baixa no estoque dela é feita ao concluir e o valor entra como conta a pagar no seu financeiro.</p>
+        <?php endif; ?>
+        <?php if(!empty($partnersConsultOnly)): ?>
+            <p class="form-hint">Estoque só para consulta: <?php echo htmlspecialchars(implode(", ", $partnersConsultOnly)); ?>. Para usar as peças nas O.S, peça para a empresa marcar "Permitir usar as peças nas O.S dele" em Parcerias.</p>
+        <?php endif; ?>
 
         <button class="label-link link-button" type="button" id="toggle-extra-part">+ Peça que não está no estoque</button>
 
@@ -300,9 +325,10 @@
     const ORDER_PARTS = <?php echo json_encode(array_map(function($part){
         return [
             "stock_id" => (int) $part['stock_id'],
+            "partner" => !empty($part['partner_store']),
             "description" => $part['description'],
             "quantity" => (int) $part['quantity'],
             "cost" => (float) $part['cost']
         ];
-    }, $parts)); ?>;
+    }, $parts), JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 </script>

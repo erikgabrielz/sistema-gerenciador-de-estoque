@@ -63,6 +63,8 @@
             ];
             $data['parts'] = [];
             $data['stock'] = $this->getStockForParts();
+            $data['partnerStock'] = $this->getPartnerStockForParts();
+            $data['partnersConsultOnly'] = Module::has("estoque") ? array_map(function($p){ return $p['store_name'] ?: "Empresa parceira"; }, (new Partnership())->consultOnly($_SESSION['id'])) : [];
 
             $data['title'] = "Nova O.S - ".APP_NAME;
             $this->loadView("orders/new_order", $data);
@@ -120,7 +122,7 @@
                 Audit::log("os_criada", $order_id, mb_substr(trim($data['service']), 0, 120));
 
                 $orderPart = new OrderPart();
-                $orderPart->replace($order_id, $this->getFormParts(), $this->getFormExtraParts());
+                $orderPart->replace($order_id, $this->getFormParts(), $this->getFormExtraParts(), $this->getFormParts("partner_parts"));
 
                 $orderPhoto = new OrderPhoto();
                 $orderPhoto->upload($order_id, isset($_FILES['photos']) ? $_FILES['photos'] : []);
@@ -142,7 +144,7 @@
 
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "Ordem de serviço #".$order_id." cadastrada com sucesso!".$hint.WhatsApp::feedback($sent)
+                    "text" => "Ordem de serviço #".$order_id." cadastrada com sucesso!".$hint.WhatsApp::feedback($sent).Partnership::noticeText(OrderPart::$partnerNotices)
                 ];
             }
 
@@ -197,6 +199,8 @@
             $orderPart = new OrderPart();
             $data['parts'] = $orderPart->getByOrder($id);
             $data['stock'] = $this->getStockForParts();
+            $data['partnerStock'] = $this->getPartnerStockForParts();
+            $data['partnersConsultOnly'] = Module::has("estoque") ? array_map(function($p){ return $p['store_name'] ?: "Empresa parceira"; }, (new Partnership())->consultOnly($_SESSION['id'])) : [];
             $data['team'] = $this->teamForForm($data['order'][0]['technician']);
 
             $orderPhoto = new OrderPhoto();
@@ -248,7 +252,7 @@
                 Audit::log("os_editada", $id, empty($changed) ? "" : implode(" · ", $changed));
 
                 $orderPart = new OrderPart();
-                $orderPart->replace($id, $this->getFormParts(), $this->getFormExtraParts());
+                $orderPart->replace($id, $this->getFormParts(), $this->getFormExtraParts(), $this->getFormParts("partner_parts"));
 
                 $orderPhoto = new OrderPhoto();
                 if(isset($_POST['delete_photos']) && is_array($_POST['delete_photos'])){
@@ -273,7 +277,7 @@
 
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => $text
+                    "text" => $text.Partnership::noticeText(OrderPart::$partnerNotices)
                 ];
             }
 
@@ -342,6 +346,11 @@
             if($order->updateStatus($id, $status)){
                 Audit::log("os_status", $id, ORDER_STATUS[$from]." → ".ORDER_STATUS[$status]);
 
+                // Cancelou: as peças reservadas em lojas parceiras ficam livres de novo
+                if($status == "cancelada"){
+                    (new OrderPart())->releasePartnerParts($id);
+                }
+
                 if($status == "entregue"){
                     $order->setPaymentTracked($id);
                 }
@@ -353,8 +362,8 @@
                     $sale = new Sale();
 
                     foreach($orderPart->getByOrder($id) as $part){
-                        // Peça fora do estoque não conta como venda
-                        if($part['stock_id'] == 0){
+                        // Peça fora do estoque ou do estoque de um parceiro não conta como venda desta loja
+                        if($part['stock_id'] == 0 || !empty($part['partner_store'])){
                             continue;
                         }
 
@@ -369,7 +378,7 @@
 
                 $_SESSION['message'] = [
                     "status" => "success",
-                    "text" => "O.S #".$id." marcada como \"".ORDER_STATUS[$status]."\".".$this->deliveryNote.WhatsApp::feedback($sent)
+                    "text" => "O.S #".$id." marcada como \"".ORDER_STATUS[$status]."\".".$this->deliveryNote.WhatsApp::feedback($sent).Partnership::noticeText(OrderPart::$partnerNotices)
                 ];
             }
 
@@ -460,11 +469,16 @@
                 $order = new Order();
                 $old = $order->getOrder($id, $_SESSION['id']);
 
+                // O.S ainda em aberto com peça reservada em loja parceira: avisa que a reserva caiu
+                if(!empty($old) && !in_array($old[0]['status'], ORDER_FINISHED) && $old[0]['status'] != "cancelada"){
+                    (new OrderPart())->releasePartnerParts((int) $id);
+                }
+
                 if(!empty($old) && $order->delete($id)){
                     Audit::log("os_apagada", $id, $old[0]['name']." · ".$old[0]['model']." · ".mb_substr($old[0]['service'], 0, 80));
                     $_SESSION['message'] = [
                         "status" => "success",
-                        "text" => "Operação realizada com sucesso!"
+                        "text" => "Operação realizada com sucesso!".Partnership::noticeText(OrderPart::$partnerNotices)
                     ];
                 }
             }
@@ -507,13 +521,24 @@
                 return null;
             }
 
+            // Técnico: assina depois do cliente com a assinatura cadastrada em Minha conta
+            $mine = (new User())->signatureOf(Access::userId());
+            $canTech = empty($signature['tech_user_id']) && $this->canSignAsTechnician($item);
+
             return [
                 "name" => $signature['name'],
                 "created" => $signature['created'],
                 "ip" => $signature['ip'],
                 "image" => $signature['image'],
                 "code" => strtoupper(substr($signature['hash'], 0, 12)),
-                "valid" => hash_equals($signature['hash'], Order::signatureHash($item, $parts))
+                "valid" => hash_equals($signature['hash'], Order::signatureHash($item, $parts)),
+                "tech" => empty($signature['tech_user_id']) ? null : [
+                    "name" => $signature['tech_name'],
+                    "image" => $signature['tech_image'],
+                    "signed_at" => $signature['tech_signed_at']
+                ],
+                "can_tech_sign" => $canTech,
+                "has_own_signature" => (bool) $mine
             ];
         }
 
@@ -533,6 +558,50 @@
         }
 
         // Apaga a assinatura para o cliente assinar de novo (ex.: O.S alterada depois)
+        // Quem pode assinar como técnico: o técnico responsável pela O.S, o dono ou o gerente
+        private function canSignAsTechnician($item){
+            return in_array(Access::role(), ["dono", "gerente"]) || (int) ($item['technician'] ?? 0) === (int) Access::userId();
+        }
+
+        // Técnico assina a O.S (depois do cliente) usando a assinatura cadastrada
+        public function assinarTecnico($id = ""){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+
+            $order = new Order();
+            $result = $order->getOrder((int) $id, $_SESSION['id']);
+            if(empty($result)){
+                $this->flash("error", "O.S não encontrada.");
+            }
+            $item = $result[0];
+
+            $signature = $order->getSignature((int) $id);
+            if(!$signature){
+                $this->flash("error", "O cliente ainda não assinou a O.S #".(int) $id.". O técnico assina depois do cliente.");
+            }
+            if(!empty($signature['tech_user_id'])){
+                $this->flash("error", "A O.S #".(int) $id." já foi assinada pelo técnico.");
+            }
+            if(!$this->canSignAsTechnician($item)){
+                $this->flash("error", "Só o técnico responsável pela O.S (ou o dono/gerente) pode assinar como técnico.");
+            }
+
+            $mine = (new User())->signatureOf(Access::userId());
+            if(!$mine){
+                $this->flash("error", "Cadastre a sua assinatura em Configurações > Minha conta para assinar as O.S.", "/configuracoes#minha-assinatura");
+            }
+
+            $parts = (new OrderPart())->getByOrder((int) $id);
+            $name = (string) ($_SESSION['name'] ?? "");
+            if($order->saveTechSignature((int) $id, Access::userId(), $name, $mine['signature'], CLIENT_IP, Order::signatureHash($item, $parts))){
+                Audit::log("os_assinatura_tecnico", (int) $id, "Assinou como técnico");
+                $this->flash("success", "O.S #".(int) $id." assinada por você como técnico.");
+            }
+            $this->flash("error", "Não foi possível assinar a O.S #".(int) $id.".");
+        }
+
         public function apagarAssinatura($id = ""){
             if(!$this->validLogin()){
                 header("Location: /login");
@@ -817,12 +886,21 @@
             return empty($items) ? [] : $items;
         }
 
-        // Peças enviadas pelo formulário: [stock_id => quantidade]
-        private function getFormParts(){
+        // Peças dos parceiros que liberaram o uso nas O.S
+        private function getPartnerStockForParts(){
+            try{
+                return array_values((new Partnership())->usableItems($_SESSION['id']));
+            }catch(Throwable $e){
+                return [];
+            }
+        }
+
+        // Peças enviadas pelo formulário: [stock_id => quantidade] ("parts" = meu estoque, "partner_parts" = de parceiros)
+        private function getFormParts($field = "parts"){
             $parts = [];
 
-            if(isset($_POST['parts']) && is_array($_POST['parts'])){
-                foreach($_POST['parts'] as $stock_id => $quantity){
+            if(isset($_POST[$field]) && is_array($_POST[$field])){
+                foreach($_POST[$field] as $stock_id => $quantity){
                     $stock_id = (int) $stock_id;
                     $quantity = (int) $quantity;
 

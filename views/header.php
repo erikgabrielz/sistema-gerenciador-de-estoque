@@ -5,21 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo $title; ?></title>
 
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/header.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/home.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/orders.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/config.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/add-items.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/database-magement.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/finance.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/dashboard.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/team.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/cashflow.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/caixa.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/variables.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/header.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/home.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/orders.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/config.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/add-items.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/database-magement.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/finance.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/dashboard.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/team.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/cashflow.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/caixa.css"); ?>">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/select2.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/media-queryes.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/select2.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/media-queryes.css"); ?>">
     
 
     <link rel="shortcut icon" href="<?php echo BASE_URL; ?>/assets/media/tool.png" />
@@ -45,18 +45,18 @@
             </section>
 
             <section>
-                <article class="flex center" id="main-menu">
+                <article class="flex center <?php echo $logged ? "app-menu" : ""; ?>" id="main-menu">
                     <?php if (isset($_SESSION['user-logged']) && !empty($_SESSION['user-logged'])): ?>
                         <?php
                             // Menu: caminho => [ícone, rótulo]
                             $menu = [
-                                "/painel" => ["storage.png", "Painel"],
-                                "/" => ["home.png", "Estoque"],
-                                "/servicos" => ["clipboard.png", "Serviços"],
-                                "/clientes" => ["client.png", "Clientes"],
-                                "/caixa" => ["sell.png", "Caixa"],
-                                "/financeiro" => ["money.png", "Financeiro"],
-                                "/configuracoes" => ["config.png", "Configurações"]
+                                "/painel" => ["storage.png", "Painel", "Painel"],
+                                "/" => ["home.png", "Estoque", "Estoque"],
+                                "/servicos" => ["clipboard.png", "Serviços", "O.S"],
+                                "/clientes" => ["client.png", "Clientes", "Clientes"],
+                                "/caixa" => ["sell.png", "Caixa", "Caixa"],
+                                "/financeiro" => ["money.png", "Financeiro", "Finanças"],
+                                "/configuracoes" => ["config.png", "Configurações", "Ajustes"]
                             ];
 
                             // Técnico não vê o financeiro
@@ -88,7 +88,7 @@
                             ?>
                                 <span class="nav-link nav-locked" aria-disabled="true" title="<?php echo htmlspecialchars("Módulo ".$needed." não está ativo".(Access::can("plano") ? " · ative em Configurações > Plano e módulos" : "")); ?>">
                                     <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/<?php echo $link[0]; ?>" alt=""/>
-                                    <span><?php echo $link[1]; ?></span>
+                                    <span class="nav-label"><?php echo $link[1]; ?></span><span class="nav-short"><?php echo $link[2]; ?></span>
                                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                                 </span>
                             <?php continue; endif; ?>
@@ -100,7 +100,7 @@
                             ?>
                             <a class="nav-link <?php echo $active ? "active" : ""; ?>" href="<?php echo $path; ?>" title="<?php echo $link[1]; ?>">
                                 <img class="icon" src="<?php echo BASE_URL; ?>/assets/media/<?php echo $link[0]; ?>" alt=""/>
-                                <span><?php echo $link[1]; ?></span>
+                                <span class="nav-label"><?php echo $link[1]; ?></span><span class="nav-short"><?php echo $link[2]; ?></span>
                             </a>
                         <?php endforeach; ?>
                     <?php else: ?>
@@ -112,8 +112,42 @@
                     <?php endif; ?>
                 </article>
             </section>
+            <?php if($logged && (int) ($_SESSION['level'] ?? 0) === 1): ?>
+                <?php $bellUnread = (new AdminNotice())->unread(); ?>
+                <!-- Avisos da administração (sininho) -->
+                <section class="admin-bell" id="admin-bell">
+                    <button type="button" class="bell-button" id="bell-button" aria-haspopup="true" aria-expanded="false" title="Avisos da administração">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                        <span class="bell-count" id="bell-count"<?php echo $bellUnread ? "" : " hidden"; ?>><?php echo $bellUnread > 99 ? "99+" : (int) $bellUnread; ?></span>
+                    </button>
+                    <div class="bell-panel" id="bell-panel" hidden>
+                        <div class="bell-head">
+                            <strong>Avisos</strong>
+                            <a href="/admin/avisos">Ver todos</a>
+                        </div>
+                        <div class="bell-list" id="bell-list"><p class="bell-empty">Carregando...</p></div>
+                        <div class="bell-foot" id="bell-foot" hidden>
+                            <button type="button" class="bell-clear" id="bell-clear">
+                                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+                                Apagar todos
+                            </button>
+                        </div>
+                    </div>
+                </section>
+            <?php endif; ?>
         </nav>
     </header>
+    <?php
+        // Termos atualizados: o dono da loja precisa aceitar a versão nova (fica registrado com data, hora e IP)
+        if(isset($_SESSION['user-logged']) && !empty($_SESSION['user-logged']) && Access::role() === "dono" && ($_SESSION['terms_ok'] ?? "") !== Legal::VERSION){
+            $termsUser = (new User())->getById(Access::userId());
+            if(($termsUser['terms_version'] ?? "") === Legal::VERSION){
+                $_SESSION['terms_ok'] = Legal::VERSION;
+            }elseif(strpos($_SERVER['REQUEST_URI'], "/termos") !== 0 && strpos($_SERVER['REQUEST_URI'], "/privacidade") !== 0){
+                require("views/legal/accept.php");
+            }
+        }
+    ?>
     <?php
         // Aviso da assinatura para o dono: fatura vencida ou teste acabando
         if(isset($_SESSION['user-logged']) && !empty($_SESSION['user-logged']) && Access::can("plano") && !Subscription::isAdminStore($_SESSION['id'])){

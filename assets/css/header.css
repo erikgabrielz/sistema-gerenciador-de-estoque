@@ -51,3 +51,182 @@ nav{
     background-color: var(--bg-input);
     color: var(--font-color-2);
 }
+
+.nav-link .nav-short{ display: none; }
+
+/* ---------- Sininho de avisos (administração) ---------- */
+.admin-bell{
+    position: relative;
+    margin-left: 8px;
+}
+
+.bell-button{
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--font-color-1);
+    cursor: pointer;
+}
+
+.bell-button:hover, .bell-button[aria-expanded="true"]{
+    background-color: var(--bg-input);
+    color: var(--font-color-2);
+}
+
+.bell-count{
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 8pt;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+.bell-panel{
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 1200;
+    width: 380px;
+    max-height: min(70vh, 560px);
+    display: flex;
+    flex-direction: column;
+    background: #1e1e1e;
+    border: 1px solid #333;
+    border-radius: 14px;
+    box-shadow: 0 16px 40px rgba(0,0,0,.45);
+    overflow: hidden;
+}
+
+.bell-panel[hidden]{ display: none; }
+
+.bell-head{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid #2e2e2e;
+
+    a{ color: #93c5fd; font-size: 9pt; }
+}
+
+.bell-list{
+    overflow-y: auto;
+}
+
+.bell-foot{
+    display: flex;
+    justify-content: center;
+    padding: 6px;
+    border-top: 1px solid #2e2e2e;
+}
+
+.bell-foot[hidden]{ display: none; }
+
+.bell-clear{
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--font-color-1);
+    font: inherit;
+    font-size: 8pt;
+    cursor: pointer;
+}
+
+.bell-clear:hover{
+    background: rgba(239,68,68,.12);
+    color: #fca5a5;
+}
+
+.bell-empty{
+    padding: 24px 16px;
+    color: var(--font-color-1);
+    font-size: 10pt;
+    text-align: center;
+}
+
+.bell-item{
+    display: block;
+    padding: 12px 16px;
+    border-bottom: 1px solid #2a2a2a;
+    color: var(--font-color-2);
+
+    &.unread{ background: rgba(147,197,253,.07); box-shadow: inset 3px 0 0 #93c5fd; }
+
+    .bell-store{ font-weight: 700; font-size: 10pt; }
+    .bell-text{ display: block; margin-top: 3px; font-size: 9.5pt; line-height: 1.4; color: #d4d4d4; overflow-wrap: anywhere; }
+    .bell-meta{ display: block; margin-top: 4px; font-size: 8pt; color: var(--font-color-1); }
+}
+
+a.bell-item:hover{ background: #262626; }
+
+.bell-actions{
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+
+    form{ margin: 0; }
+
+    button{
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 15px;
+        border: none;
+        background: var(--bg-input);
+        color: #fff;
+        font: inherit;
+        font-size: 8.5pt;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    button.primary{ background: #fff; color: #161616; }
+    .bell-open{ align-self: center; margin-left: auto; font-size: 8.5pt; color: #93c5fd; }
+}
+
+@media only screen and (max-width: 860px){
+    /* No celular o sininho fica no topo, ao lado do seletor de filial */
+    .admin-bell{
+        position: fixed;
+        top: 9px;
+        right: 8px;
+        z-index: 961;
+        margin: 0;
+    }
+
+    body:has(.admin-bell) #main-menu.app-menu .branch-switch{
+        right: 52px;
+    }
+
+    body:has(.admin-bell) #icon p{
+        max-width: calc(100vw - 240px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .bell-panel{
+        position: fixed;
+        top: 58px;
+        left: 8px;
+        right: 8px;
+        width: auto;
+        max-height: calc(100vh - 150px);
+    }
+}

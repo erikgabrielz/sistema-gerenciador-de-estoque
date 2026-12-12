@@ -59,7 +59,13 @@
                 header("Location: /acompanhar/".$code);
                 exit();
             }
-            $result = $order->answerBudget($code, $_POST['decision'] === "aprovar", CLIENT_IP);
+            // Aprovar agora é assinando a O.S
+            if($_POST['decision'] === "aprovar"){
+                header("Location: /acompanhar/os/".$code."?aprovar=1#assinar");
+                exit();
+            }
+
+            $result = $order->answerBudget($code, false, CLIENT_IP);
 
             // Recado para mostrar na página depois de redirecionar
             $_SESSION['tracking_message'] = $result === "aprovado"
@@ -145,8 +151,16 @@
             }
 
             $back = "/acompanhar/os/".$copy['code'];
+            $approving = $copy['order']['status'] == "aguardando_aprovacao";
 
-            if($copy['signature']){
+            // Orçamento aguardando: só assina aprovando (a assinatura é a aprovação)
+            if($approving && empty($_POST['approve'])){
+                $_SESSION['tracking_message'] = "Para aprovar o orçamento, assine a O.S abaixo.";
+                header("Location: ".$back."?aprovar=1#assinar");
+                exit();
+            }
+
+            if($copy['signature'] && !$approving){
                 $_SESSION['tracking_message'] = "Esta O.S já foi assinada.";
                 header("Location: ".$back);
                 exit();
@@ -187,6 +201,26 @@
 
             $order = new Order();
             $agent = isset($_SERVER['HTTP_USER_AGENT']) ? $_SERVER['HTTP_USER_AGENT'] : "";
+
+            if($approving){
+                // Aprova o orçamento e grava a assinatura (a antiga, de um orçamento anterior, é substituída)
+                if($order->answerBudget($copy['code'], true, CLIENT_IP) !== "aprovado"){
+                    $_SESSION['tracking_message'] = "Este orçamento já foi respondido.";
+                    header("Location: ".$back);
+                    exit();
+                }
+                if($copy['signature']){
+                    $order->deleteSignatureOf($copy['order']['id']);
+                }
+                // O conteúdo assinado é o da O.S aprovada
+                $fresh = $order->getOrder($copy['order']['id'], $copy['owner']);
+                $hashOrder = !empty($fresh) ? $fresh[0] : $copy['order'];
+                $saved = $order->saveSignature($copy['order']['id'], $image, $name, $document, CLIENT_IP, $agent, Order::signatureHash($hashOrder, $copy['parts']));
+                $_SESSION['tracking_message'] = $saved ? "Obrigado! Orçamento aprovado e O.S assinada. Vamos começar o serviço e você acompanha tudo por aqui." : "Orçamento aprovado, mas não foi possível salvar a assinatura. Tente assinar de novo.";
+                header("Location: ".$back);
+                exit();
+            }
+
             $saved = $order->saveSignature($copy['order']['id'], $image, $name, $document, CLIENT_IP, $agent, Order::signatureHash($copy['order'], $copy['parts']));
 
             $_SESSION['tracking_message'] = $saved ? "Pronto! Sua O.S foi assinada. Você pode salvar esta via em PDF." : "Não foi possível salvar a assinatura. Tente de novo.";

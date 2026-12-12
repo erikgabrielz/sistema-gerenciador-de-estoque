@@ -10,17 +10,18 @@ Utilitário Windows para listar aplicativos instalados pelo usuário em um celul
 
 ## Preparar a plataforma
 
-1. Publique o sistema PHP com HTTPS. A API de autorização fica em `/desktop/login`, `/desktop/status` e `/desktop/logout`.
-2. Entre com uma conta administradora e abra **Configurações > Módulos e acessos**.
-3. Ative o módulo de limpeza Android para as contas autorizadas e, se necessário, defina a data de vencimento.
-4. As tabelas de acesso são criadas automaticamente pela API; o SQL correspondente está em `license_schema.sql`.
+1. Publique o sistema PHP com HTTPS. O app entra pelo navegador em `/desktop/autorizar` (a hospedagem gratuita bloqueia programas que não são navegador, então o app não chama o site direto).
+2. Instale a chave que assina as licenças: rode uma vez o arquivo `chave-licenca-app.sql` (entregue à parte, fora do git) no banco da produção e no banco local. A chave pública correspondente já está em `license_check.py`; se trocar a chave, gere o executável de novo.
+3. Entre com uma conta administradora e abra **Configurações > Módulos e acessos**.
+4. Ative o módulo de limpeza Android para as contas autorizadas e, se necessário, defina a data de vencimento.
+5. As tabelas de acesso são criadas automaticamente pela API; o SQL correspondente está em `license_schema.sql`.
 
 ## Usar o utilitário
 
 Para executar o código-fonte, abra `iniciar.bat`; ele usa Python 3.14 ou 3.12 pelo launcher `py`, instala as dependências de execução listadas em `requirements-runtime.txt` e prepara o AAPT para ler nomes e ícones, se necessário. A primeira execução precisa de conexão à internet se as dependências ou o AAPT ainda não estiverem disponíveis. Para gerar o executável autocontido, execute `build_windows.bat` em um Windows com Python 3.14 ou 3.12 instalado e conexão à internet. O script instala PyInstaller e as dependências de execução, baixa o ADB dos Android Platform Tools oficiais do Google e localiza o AAPT no SDK Android instalado ou baixa o pacote oficial Android Build Tools. O resultado fica em `dist/AssistenteLimpezaAndroid.exe`; ele inclui Python, a interface, o ADB e o AAPT, sem exigir instalação separada dessas ferramentas. Mantenha `NOTICE-Android-Platform-Tools.txt` e `NOTICE-Android-Build-Tools.txt` junto do executável ao distribuí-lo.
 
 1. Abra `AssistenteLimpezaAndroid.exe`.
-2. Na primeira utilização, informe o endereço HTTPS da plataforma, usuário/e-mail e senha da conta que tem o módulo ativo. A sessão fica salva pelo Windows usando DPAPI e será validada automaticamente nas próximas aberturas.
+2. Clique em **Entrar pelo navegador** (o endereço da plataforma já vem fixo no app: https://estoque.unaux.com; para testar com o XAMPP, defina a variável de ambiente `MANUTENCAOPRO_SERVIDOR=http://localhost` antes de abrir). O sistema abre no navegador padrão: entre com a sua conta e clique em **Liberar**. O site assina uma licença presa a este computador e devolve ao app pelo endereço local `127.0.0.1`. A licença fica salva pelo Windows (DPAPI), vale por 7 dias (ou até o vencimento do módulo, se for antes) e é conferida pelo próprio app, sem internet. Quando vencer, clique de novo em **Entrar pelo navegador**.
 3. No celular, ative as Opções do desenvolvedor e, separadamente, **Depuração USB**. Se anúncios estiverem bloqueando o aparelho, use o botão **Anúncios bloqueando?** para ver como iniciar o Modo de segurança e remover apps de terceiros sem ADB. O modo **Transferência de arquivos (MTP)** não substitui a depuração. Conecte-o desbloqueado e aceite **Permitir depuração USB** quando a solicitação aparecer.
 4. A janela abre maximizada para dar mais espaço à lista. Clique em **Atualizar**, escolha o celular autorizado e clique em **Analisar apps**.
 5. Ao terminar a análise, o utilitário desinstala automaticamente qualquer app cujo nome exibido contenha `clean` (incluindo `cleaner`, sem diferenciar maiúsculas/minúsculas). Se o nome do app não puder ser lido, a regra é aplicada ao identificador do pacote exibido. Essa remoção automática não pede confirmação, apaga os dados locais e mostra os nomes e pacotes removidos na caixa de resultado. Para outros apps, selecione somente os que reconhece como indesejados e clique em **Remover selecionados...**; revise os identificadores e confirme o lote.
@@ -33,7 +34,7 @@ Para exibir nomes e ícones, o utilitário copia temporariamente os APKs dos apl
 
 O executável não instala drivers USB de fabricantes. Se o celular não aparecer no app, confirme a Depuração USB e a autorização no próprio aparelho, teste outro cabo que transfira dados e outra porta USB e instale o driver ADB/USB oficial do fabricante. Se aparecer como não autorizado, desbloqueie a tela; se a solicitação não voltar, revogue as autorizações de depuração USB nas Opções do desenvolvedor, desconecte e reconecte o cabo.
 
-Cada conta pode ser vinculada a um único PC por vez. Sair remove a sessão salva, mas mantém o vínculo. Para mudar de computador, o administrador precisa liberar o PC atual em **Configurações > Módulos e acessos**; depois disso, a conta poderá ser vinculada ao novo PC.
+Cada loja pode ser vinculada a um único PC por vez, e só o dono ou o gerente libera um PC novo (qualquer pessoa da equipe renova a licença do PC já vinculado). Sair remove a licença salva, mas mantém o vínculo. Para mudar de computador, a loja pede a troca em **Configurações > App de remoção de vírus** e o administrador libera em **Administração > Lojas**.
 
 Confira o nome e o identificador do pacote antes de remover um app se não tiver certeza. Desinstalar um app apaga os dados locais dele. A ferramenta não usa root e não tenta remover apps do sistema; apps com permissões especiais ou protegidos podem exigir remoção manual pelas Configurações do Android.
 
@@ -41,6 +42,20 @@ Use somente em aparelhos seus ou com autorização explícita. Desative a Depura
 
 ## Acesso e distribuição
 
-O acesso usa as contas atuais da plataforma, tokens aleatórios armazenados como hash e validação HTTPS. O servidor consulta a ativação e o vínculo do PC em cada operação, então uma conta desativada, um módulo vencido ou uma sessão revogada perde o acesso. A ativação e o vencimento são manuais nesta primeira etapa; cobrança recorrente ainda não está integrada.
+O acesso usa as contas da plataforma pelo navegador e uma licença assinada (RSA-2048/SHA-256) com o identificador do PC, a loja e a validade. A licença copiada para outro computador é recusada, a assinatura não pode ser alterada sem a chave privada (que fica só no banco do site) e o app recusa o relógio do Windows voltado para trás. Módulo desativado, vencido ou PC desvinculado perdem o acesso quando a licença atual vence (no máximo 7 dias). A ativação e o vencimento são manuais nesta primeira etapa; cobrança recorrente ainda não está integrada.
 
 O executável autocontido não é um instalador MSI e não altera as configurações do Windows. Um executável local não consegue impedir totalmente que alguém modifique o próprio programa; a autorização do servidor controla o acesso do aplicativo oficial.
+
+## Triagem de adware (versão nova)
+
+Cada app recebe uma classificação, com o motivo em português:
+
+- **Alto risco / Suspeito / Baixo risco**: pontuação somando sinais lidos pelo ADB — instalado por APK fora da loja, sem ícone na tela de apps, permissão de sobreposição concedida, serviço de acessibilidade ou administrador do dispositivo ativo, configurado como tela inicial, acesso às notificações, nome típico de "limpador/acelerador/lanterna", instalado há pouco tempo e muitas notificações ativas.
+- **Confiável**: apps conhecidos (WhatsApp, Meta, Google, bancos, gov.br...) instalados pela loja oficial. O mesmo app instalado fora da loja vira **Suspeito** (pode ser versão modificada).
+- **De fábrica**: apps do fabricante/operadora ou instalados na configuração do aparelho.
+
+As regras ficam em `adware_rules.py` (listas de apps confiáveis, prefixos de fabricantes, palavras genéricas e pesos). Os testes ficam em `test_adware_rules.py`.
+
+Nomes e ícones: o app tenta o `aapt.exe` e, se não conseguir ler o nome, o `aapt2.exe` (copiado pelo `prepare_aapt.ps1`). APKs grandes que não copiam a tempo são tentados de novo, um por vez. Se mesmo assim não houver nome, aparece um nome estimado pelo pacote e o motivo fica nos detalhes do app. Ícones adaptativos (XML) usam o PNG equivalente do APK; sem nenhum, aparece um ícone com a inicial.
+
+Passo a passo: o botão **Passo a passo** explica, por marca, como entrar no Modo de segurança, ativar as Opções do desenvolvedor e a Depuração USB (incluindo o Bloqueador automático da Samsung). Quando o celular conectado está em Modo de segurança, a tela avisa; o botão **Reiniciar celular** sai do Modo de segurança depois da limpeza.

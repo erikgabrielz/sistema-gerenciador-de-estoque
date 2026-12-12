@@ -55,6 +55,7 @@
         .signup-terms a{ color: #93c5fd; }
         .signup-terms input{ margin-top: 3px; }
     </style>
-    <script src="<?php echo BASE_URL; ?>/assets/js/hideNotifications.js"></script>
+    <script src="<?php echo Asset::url("/assets/js/hideNotifications.js"); ?>"></script>
+<script src="<?php echo Asset::url("/assets/js/cookies.js"); ?>"></script>
 </body>
 </html>

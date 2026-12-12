@@ -199,7 +199,7 @@ body{
     align-items: flex-end;
     margin-top: 16px;
 
-    div:first-child{
+    div.signed-box{
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -213,7 +213,7 @@ body{
     margin: 0 auto -6px;
 }
 
-.signatures.signed div:first-child{
+.signatures.signed div.signed-box{
     border-top: none;
     padding-top: 0;
 

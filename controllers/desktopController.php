@@ -1,6 +1,102 @@
 <?php
 
-    class desktopController{
+    class desktopController extends Controller{
+
+        // ---------- Entrada do app pelo navegador ----------
+        // O app abre esta página com a identificação do PC e uma porta local (127.0.0.1).
+        // Depois de entrar e confirmar, o site assina a licença e devolve para o app nessa porta.
+        public function autorizar(){
+            $src = $_SERVER['REQUEST_METHOD'] === "POST" ? $_POST : $_GET;
+            $device = isset($src['device']) && is_string($src['device']) ? strtolower(trim($src['device'])) : "";
+            $state = isset($src['state']) && is_string($src['state']) ? strtolower(trim($src['state'])) : "";
+            $port = isset($src['port']) && is_string($src['port']) && ctype_digit($src['port']) ? (int) $src['port'] : 0;
+            $name = isset($src['name']) && is_string($src['name']) ? trim(preg_replace('/[\x00-\x1F\x7F]/u', "", $src['name'])) : "";
+            $name = mb_substr($name !== "" ? $name : "Computador", 0, 100);
+
+            if(!preg_match('/^[a-f0-9]{64}$/', $device) || !preg_match('/^[a-f0-9]{32}$/', $state) || $port < 1024 || $port > 65535){
+                $this->authPage(["error" => "Link de entrada do app inválido. Abra o app e clique em \"Entrar pelo navegador\" de novo."]);
+            }
+            $params = ["device" => $device, "name" => $name, "port" => (string) $port, "state" => $state];
+            $callback = "http://127.0.0.1:".$port."/retorno?";
+
+            if(!$this->validLogin()){
+                $_SESSION['after_login'] = "/desktop/autorizar?".http_build_query($params);
+                $_SESSION['message'] = ["status" => "success", "text" => "Entre com sua conta para liberar o app de remoção de vírus neste computador."];
+                header("Location: /login");
+                exit();
+            }
+
+            $store = (int) $_SESSION['id'];
+            $fail = function($text) use ($callback, $state){
+                header("Location: ".$callback.http_build_query(["state" => $state, "error" => $text]), true, 303);
+                exit();
+            };
+
+            if(!Module::has("antivirus", $store)){
+                $fail("O módulo \"App de remoção de vírus\" não está ativo nesta loja. Ative em Configurações > Plano e módulos.");
+            }
+
+            try{
+                $access = new ModuleAccess();
+                $bound = $access->boundDevice($store);
+            }catch(Exception $error){
+                error_log("Desktop authorize: ".$error->getMessage());
+                $fail("Não foi possível validar o acesso agora. Tente de novo.");
+            }
+
+            if(!empty($bound) && !hash_equals($bound['device_hash'], $device)){
+                $fail("Esta loja já usa o app em outro computador (".($bound['device_name'] ?: "sem nome")."). Para usar neste, peça a troca em Configurações > App de remoção de vírus.");
+            }
+            $newDevice = empty($bound);
+            if($newDevice && !Access::can("config_loja")){
+                $fail("Só o dono ou o gerente da loja pode liberar o app em um computador novo.");
+            }
+
+            $storeName = Setting::get("store_name", $store);
+            if(!is_string($storeName) || trim($storeName) === ""){
+                $storeName = isset($_SESSION['name']) ? $_SESSION['name'] : "Loja";
+            }
+
+            if($_SERVER['REQUEST_METHOD'] !== "POST"){
+                if(empty($_SESSION['desktop_auth_csrf'])){
+                    $_SESSION['desktop_auth_csrf'] = bin2hex(random_bytes(16));
+                }
+                $this->authPage([
+                    "params" => $params,
+                    "csrf" => $_SESSION['desktop_auth_csrf'],
+                    "computer" => $name,
+                    "storeName" => $storeName,
+                    "newDevice" => $newDevice,
+                    "days" => ModuleAccess::LICENSE_DAYS
+                ]);
+            }
+
+            if(empty($_POST['csrf_token']) || empty($_SESSION['desktop_auth_csrf']) || !hash_equals($_SESSION['desktop_auth_csrf'], (string) $_POST['csrf_token'])){
+                $this->authPage(["error" => "A página expirou. Volte ao app e clique em \"Entrar pelo navegador\" de novo."]);
+            }
+            if(!empty($_POST['cancel'])){
+                $fail("Entrada cancelada no navegador.");
+            }
+
+            if($newDevice && !$access->bindDevice($store, $device, $name)){
+                $fail("Esta loja já usa o app em outro computador. Peça a troca em Configurações > App de remoção de vírus.");
+            }
+            $license = $access->issueLicense($store, $storeName, $device);
+            if(!$license){
+                error_log("Desktop authorize: chave de licença ausente (tabela desktop_license_keys) ou openssl indisponível.");
+                $fail("O servidor ainda não está configurado para emitir licenças do app. Fale com o suporte.");
+            }
+
+            Audit::log("app_android", null, ($newDevice ? "Vinculou o app de remoção de vírus ao computador " : "Renovou a licença do app no computador ").$name, $store, (int) $_SESSION['user_id']);
+            header("Location: ".$callback.http_build_query(["state" => $state, "license" => $license['token']]), true, 303);
+            exit();
+        }
+
+        private function authPage($data){
+            $data['title'] = "Liberar app no computador - ".APP_NAME;
+            $this->loadView("desktop/autorizar", $data);
+            exit();
+        }
 
         public function login(){
             if(!$this->requireSecureTransport()){

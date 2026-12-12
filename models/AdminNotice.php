@@ -84,6 +84,10 @@
             return (int) $this->connect->query("SELECT COUNT(*) FROM admin_notices WHERE read_at IS NULL")->fetchColumn();
         }
 
+        public function deleteAll(){
+            return $this->connect->exec("DELETE FROM admin_notices");
+        }
+
         public function markAllRead(){
             $this->connect->exec("UPDATE admin_notices SET read_at = NOW() WHERE read_at IS NULL");
         }

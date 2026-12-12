@@ -121,7 +121,7 @@
                     <div>
                         <strong>
                             <?php echo $row['order_id'] ? "O.S #".(int) $row['order_id']." &middot; ".$e($row['client_name']) : "Teste"; ?>
-                            <?php if($row['status'] !== "" && isset(ORDER_STATUS[$row['status']])): ?><span class="tag"><?php echo $e(ORDER_STATUS[$row['status']]); ?></span><?php elseif($row['status'] == "alteracao"): ?><span class="tag">Alteração</span><?php elseif($row['status'] == "via"): ?><span class="tag">Via da O.S</span><?php endif; ?>
+                            <?php if($row['status'] !== "" && isset(ORDER_STATUS[$row['status']])): ?><span class="tag"><?php echo $e(ORDER_STATUS[$row['status']]); ?></span><?php elseif($row['status'] == "alteracao"): ?><span class="tag">Alteração</span><?php elseif($row['status'] == "via"): ?><span class="tag">Via da O.S</span><?php elseif($row['status'] == "parceria"): ?><span class="tag">Loja parceira</span><?php endif; ?>
                         </strong>
                         <small><?php echo date("d/m/Y H:i", strtotime($row['created'])); ?> &middot; <?php echo $e($row['phone']); ?><?php echo $row['ok'] ? "" : " &middot; <span class=\"text-error\">".$e($row['error'])."</span>"; ?></small>
                         <p><?php echo nl2br($e(mb_strimwidth($row['message'], 0, 220, "..."))); ?></p>
@@ -150,7 +150,8 @@
             iniciando: ["Iniciando...", "tag-warn"],
             parado: ["Iniciando...", "tag-warn"],
             desconectado: ["Desconectado", "tag-danger"],
-            offline: ["Serviço fechado", "tag-danger"]
+            offline: ["Serviço fechado", "tag-danger"],
+            erro: ["Erro", "tag-danger"]
         };
 
         const render = (data) => {
@@ -161,7 +162,8 @@
                 showToast("WhatsApp conectado! O envio automático de mensagens foi ligado.", "success");
             }
 
-            const status = data.offline ? "offline" : data.status;
+            // Resposta sem situação (ex.: módulo inativo, sessão expirada, erro do serviço): mostra o motivo
+            const status = data.offline ? "offline" : (data.status || "erro");
             const key = status + "|" + (data.qr || "") + "|" + (data.number || "");
             if (key === last) return;
             last = key;
@@ -199,6 +201,12 @@
                     <p>Número: <strong>+${modalUtils.escape(data.number || "")}</strong>${data.name ? " (" + modalUtils.escape(data.name) + ")" : ""}</p>
                     <p class="form-hint">Mantenha a janela do serviço aberta. Se o computador desligar, as mensagens não saem até abrir de novo.</p>
                     <button type="button" class="button button-danger" onclick="confirmAndGo({ title: 'Desconectar WhatsApp', message: 'Desconectar o WhatsApp da loja do sistema? Para voltar, é só ler o QR code de novo.', confirmText: 'Desconectar', danger: true }, '${BASE_URL}/configuracoes/desconectarWhatsapp')">Desconectar</button>`;
+            } else if (status === "erro") {
+                qr.innerHTML = `<div class="wa-qr-empty">Não foi possível<br>gerar o QR code</div>`;
+                info.innerHTML = `<h3>Não foi possível falar com o WhatsApp</h3><p>${modalUtils.escape(data.error || data.message || "Recarregue a página e tente de novo.")}</p>`;
+            } else if (status === "qr") {
+                qr.innerHTML = `<div class="wa-qr-empty">Gerando o<br>QR code...</div>`;
+                info.innerHTML = `<h3>${label}</h3><p class="form-hint">Isso leva alguns segundos.</p>`;
             } else {
                 qr.innerHTML = `<div class="wa-qr-empty">Aguarde...</div>`;
                 info.innerHTML = `<h3>${label}</h3><p class="form-hint">${modalUtils.escape(data.error || "Isso leva alguns segundos.")}</p>`;
@@ -206,8 +214,8 @@
         };
 
         const check = () => {
-            fetch(`${BASE_URL}/configuracoes/whatsappStatus`)
-                .then(response => response.json())
+            fetch(`${BASE_URL}/configuracoes/whatsappStatus`, { headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" }, cache: "no-store" })
+                .then(response => response.json().catch(() => ({ offline: true, error: response.redirected || response.status === 401 ? "Sua sessão expirou. Entre de novo no sistema." : "O sistema devolveu uma resposta inválida (" + response.status + ")." })))
                 .then(render)
                 .catch(() => render({ offline: true }))
                 .finally(() => setTimeout(check, 3000));

@@ -9,16 +9,20 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tkinter as tk
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import customtkinter as ctk
 from PIL import Image
 from tkinter import filedialog, messagebox, ttk
 
+import adware_rules
+from adware_rules import assess_app, friendly_name, sort_assessed
 from desktop_auth import (
     APP_DATA_NAME,
     clear_session,
@@ -27,8 +31,19 @@ from desktop_auth import (
     load_session,
     save_session,
 )
+from license_check import (
+    CLOCK_SKEW_SECONDS,
+    BrowserAuthorization,
+    LicenseError,
+    authorize_url,
+    decode_license,
+    remaining_text,
+)
 
 
+# Endereço fixo da plataforma. Para testar com o XAMPP, defina a variável de ambiente
+# MANUTENCAOPRO_SERVIDOR=http://localhost antes de abrir o app.
+DEFAULT_SERVER = os.environ.get("MANUTENCAOPRO_SERVIDOR", "").strip() or "https://estoque.unaux.com"
 PACKAGE_PATTERN = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+")
 SERIAL_PATTERN = re.compile(r"[A-Za-z0-9._:-]+")
 HIDDEN_PROCESS_FLAGS = (
@@ -58,12 +73,12 @@ def default_adb_path():
     return shutil.which("adb") or ""
 
 
-def default_aapt_path():
+def default_aapt_path(tool="aapt"):
     bundle_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    bundled_aapt = os.path.join(bundle_dir, "tools", "aapt.exe")
+    bundled_aapt = os.path.join(bundle_dir, "tools", tool + ".exe")
     if os.path.isfile(bundled_aapt):
         return bundled_aapt
-    discovered_aapt = shutil.which("aapt")
+    discovered_aapt = shutil.which(tool)
     if discovered_aapt:
         return discovered_aapt
 
@@ -86,7 +101,7 @@ def default_aapt_path():
             reverse=True,
         )
         for version in versions:
-            candidate = os.path.join(build_tools, version, "aapt.exe")
+            candidate = os.path.join(build_tools, version, tool + ".exe")
             if os.path.isfile(candidate):
                 return candidate
     return ""
@@ -375,6 +390,54 @@ def read_aapt_icon(apk_path, output):
     return None
 
 
+def _raster_to_png_base64(image_data, background=None):
+    try:
+        with Image.open(io.BytesIO(image_data)) as image:
+            image.load()
+            image = image.convert("RGBA")
+            if background:
+                canvas = Image.new("RGBA", image.size, background)
+                canvas.alpha_composite(image)
+                image = canvas
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return base64.b64encode(buffer.getvalue()).decode("ascii")
+    except (OSError, ValueError):
+        return None
+
+
+def find_launcher_icon(apk_path, aapt_output):
+    """Ícone adaptativo (XML) não abre fora do Android: procura um PNG/WebP do mesmo ícone no APK."""
+    names = set()
+    for match in re.finditer(r"icon=['\"]([^'\"]+)['\"]", aapt_output or ""):
+        names.add(os.path.splitext(match.group(1).rsplit("/", 1)[-1])[0])
+    names.update({"ic_launcher", "ic_launcher_round", "app_icon", "icon"})
+    raster = (".png", ".webp", ".jpg", ".jpeg")
+    density_rank = {"xxxhdpi": 6, "xxhdpi": 5, "xhdpi": 4, "hdpi": 3, "mdpi": 2, "ldpi": 1}
+    try:
+        with zipfile.ZipFile(apk_path) as apk:
+            candidates = []
+            for entry in apk.namelist():
+                if not entry.startswith("res/") or not entry.lower().endswith(raster):
+                    continue
+                stem = os.path.splitext(entry.rsplit("/", 1)[-1])[0]
+                folder = entry.split("/")[1] if entry.count("/") >= 2 else ""
+                if not folder.startswith(("mipmap", "drawable")):
+                    continue
+                density = next((rank for key, rank in density_rank.items() if key in folder), 0)
+                if stem in names:
+                    candidates.append((2, density, entry, False))
+                elif stem.endswith("_foreground") and stem[: -len("_foreground")] in names:
+                    candidates.append((1, density, entry, True))
+            for _priority, _density, entry, is_foreground in sorted(candidates, reverse=True):
+                icon = _raster_to_png_base64(apk.read(entry), "#ffffff" if is_foreground else None)
+                if icon:
+                    return icon
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return None
+    return None
+
+
 def parse_package_uids(output):
     package_uids = {}
     for line in output.splitlines():
@@ -560,11 +623,10 @@ def license_request(server, endpoint, payload=None, token=None, device_id=None, 
 
 
 def require_module_access(server, token, device_id):
+    """Confere a licença assinada pela plataforma, sem acessar a internet."""
     if not token:
-        raise RuntimeError("Entre na plataforma para validar o módulo.")
-    response = license_request(server, "status", token=token, device_id=device_id)
-    if response.get("active") is not True:
-        raise RuntimeError("O módulo não está ativo. Entre novamente na plataforma.")
+        raise RuntimeError("Entre pelo navegador para liberar o app neste computador.")
+    decode_license(token, device_id)
 
 
 def run_adb(adb_path, args, timeout=30):
@@ -639,7 +701,15 @@ def read_app_labels(
     cache_path=None,
     progress_callback=None,
     permissions_callback=None,
+    aapt2_path=None,
+    failures=None,
 ):
+    """Lê nome, ícone e permissões de cada app (baixa o APK e lê com o AAPT).
+
+    failures (dict opcional) recebe o motivo de cada app que não pôde ser lido.
+    """
+    if failures is None:
+        failures = {}
     labels = {}
     missing = []
     missing_icons = set()
@@ -692,7 +762,7 @@ def read_app_labels(
         else:
             unresolved.append((package, remote_path))
 
-    def read_one_label(item):
+    def read_one_label(item, pull_timeout=120):
         package, remote_path = item
         with tempfile.TemporaryDirectory(prefix="android-cleaner-label-") as temp_dir:
             apk_path = os.path.join(temp_dir, "app.apk")
@@ -700,40 +770,68 @@ def read_app_labels(
                 result = run_adb(
                     adb_path,
                     ["-s", serial, "pull", remote_path, apk_path],
-                    timeout=120,
+                    timeout=pull_timeout,
                 )
-            except RuntimeError:
-                return package, None, None, None
+            except RuntimeError as error:
+                return package, None, None, None, "Não foi possível copiar o APK: {}".format(error)
             if result.returncode != 0 or not os.path.isfile(apk_path):
-                return package, None, None, None
-            try:
-                aapt_output = run_aapt(aapt_path, apk_path)
-            except RuntimeError:
-                return package, None, None, None
+                detail = (result.stderr or result.stdout or "").strip().splitlines()
+                return package, None, None, None, "O celular não liberou a cópia do APK{}".format(
+                    ": " + detail[-1] if detail else "."
+                )
+            aapt_output = ""
+            error_text = None
+            for tool in (aapt_path, aapt2_path):
+                if not tool or not os.path.isfile(tool):
+                    continue
+                try:
+                    output = run_aapt(tool, apk_path)
+                except RuntimeError as error:
+                    error_text = str(error)
+                    continue
+                aapt_output = output
+                # O AAPT antigo às vezes não entende APKs novos: tenta o AAPT2
+                if parse_aapt_label(output, locale):
+                    break
+            if not aapt_output:
+                return package, None, None, None, "Não foi possível ler o APK ({}).".format(error_text or "formato não reconhecido")
             label = parse_aapt_label(aapt_output, locale)
-            icon_data = read_aapt_icon(apk_path, aapt_output)
-            return package, label, icon_data, parse_aapt_permissions(aapt_output)
+            icon_data = read_aapt_icon(apk_path, aapt_output) or find_launcher_icon(apk_path, aapt_output)
+            reason = None if label else "O APK não informa um nome legível."
+            return package, label, icon_data, parse_aapt_permissions(aapt_output), reason
+
+    def store_result(package, label, icon_data, permissions, reason):
+        cache_key = cache_keys[package]
+        label = label or cached_labels.get(cache_key)
+        if label:
+            labels[package] = label
+            cached_labels[cache_key] = label
+            failures.pop(package, None)
+        else:
+            missing.append(package)
+            failures[package] = reason or "Nome não encontrado."
+        cached_icons[cache_key] = icon_data or ""
+        if not icon_data:
+            missing_icons.add(package)
+        if permissions is not None:
+            cached_permissions[cache_key] = permissions
+            if permissions_callback:
+                permissions_callback(package, permissions)
+        report_progress(package, label, icon_data)
 
     if unresolved:
+        retry = []
         with ThreadPoolExecutor(max_workers=min(3, len(unresolved))) as executor:
-            futures = {executor.submit(read_one_label, item): item[0] for item in unresolved}
+            futures = {executor.submit(read_one_label, item): item for item in unresolved}
             for future in as_completed(futures):
-                package, label, icon_data, permissions = future.result()
-                cache_key = cache_keys[package]
-                label = label or cached_labels.get(cache_key)
-                if label:
-                    labels[package] = label
-                    cached_labels[cache_key] = label
-                else:
-                    missing.append(package)
-                cached_icons[cache_key] = icon_data or ""
-                if not icon_data:
-                    missing_icons.add(package)
-                if permissions is not None:
-                    cached_permissions[cache_key] = permissions
-                    if permissions_callback:
-                        permissions_callback(package, permissions)
-                report_progress(package, label, icon_data)
+                package, label, icon_data, permissions, reason = future.result()
+                # APK grande ou USB lento: tenta de novo depois, um por vez e com mais tempo
+                if not label and reason and reason.startswith(("Não foi possível copiar", "O celular não liberou")):
+                    retry.append(futures[future])
+                    continue
+                store_result(package, label, icon_data, permissions, reason)
+        for item in retry:
+            store_result(*read_one_label(item, pull_timeout=300))
         if len(cached_labels) > 2000:
             retained_keys = set(list(cached_labels)[-2000:])
             cached_labels = {
@@ -762,7 +860,74 @@ def read_app_labels(
     return labels, missing, warnings
 
 
+def collect_adware_signals(adb_path, serial, warnings):
+    """Lê do celular o que ajuda a separar adware de app comum. Tudo é opcional:
+    se o Android não informar algo, aquele sinal só não é usado."""
+    def shell(args, label, timeout=45):
+        output, error = run_optional_adb(adb_path, serial, ["shell"] + args, label, timeout=timeout)
+        return output if not error else None
+
+    installers = adware_rules.parse_installers(shell(["pm", "list", "packages", "-3", "-i"], "Origem dos apps") or "")
+
+    install_info = adware_rules.parse_install_info(shell(["dumpsys", "package", "--checkin"], "Datas de instalação", 60) or "")
+    if not any(item.get("first_install") for item in install_info.values()):
+        install_info = adware_rules.parse_install_info(shell(["dumpsys", "package", "packages"], "Datas de instalação", 90) or "")
+    for package, data in install_info.items():
+        if package not in installers and data.get("installer"):
+            installers[package] = data["installer"]
+
+    launcher_output = shell(
+        ["cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"],
+        "Apps com ícone",
+    )
+    launcher = adware_rules.parse_component_packages(launcher_output) if launcher_output else None
+    if launcher is not None and not launcher:
+        launcher = None
+
+    overlay_output = shell(["appops", "query-op", "SYSTEM_ALERT_WINDOW", "allow"], "Sobreposição concedida")
+    overlay = adware_rules.parse_package_lines(overlay_output) if overlay_output is not None else None
+
+    accessibility = adware_rules.parse_component_packages(
+        shell(["settings", "get", "secure", "enabled_accessibility_services"], "Acessibilidade") or ""
+    )
+    listeners = adware_rules.parse_component_packages(
+        shell(["settings", "get", "secure", "enabled_notification_listeners"], "Acesso às notificações") or ""
+    )
+    admins = adware_rules.parse_component_packages(shell(["dumpsys", "device_policy"], "Administradores do dispositivo") or "")
+    home_output = shell(
+        ["cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"],
+        "Tela inicial",
+    ) or ""
+    home = adware_rules.parse_component_packages(home_output.strip().splitlines()[-1] if home_output.strip() else "")
+
+    safe_mode = False
+    for prop in ("ro.sys.safemode", "persist.sys.safemode"):
+        if (shell(["getprop", prop], "Modo de segurança", 10) or "").strip() == "1":
+            safe_mode = True
+
+    if launcher is None:
+        warnings.append("Este Android não informou quais apps têm ícone; esse sinal não foi usado.")
+    if not installers:
+        warnings.append("Este Android não informou a origem dos apps; esse sinal não foi usado.")
+
+    return {
+        "installers": installers,
+        "install_info": install_info,
+        "launcher": launcher,
+        "overlay": overlay,
+        "accessibility": accessibility,
+        "listeners": listeners,
+        "admins": admins,
+        "home": home,
+        "safe_mode": safe_mode,
+    }
+
+
 class AndroidCleaner:
+    FILTER_ORDER = ("suspeitos", "todos", "confiaveis")
+    FILTER_LABELS = {"suspeitos": "Para revisar", "todos": "Todos", "confiaveis": "Confiáveis e de fábrica"}
+    LEVEL_COLORS = {"alto": "#dc2626", "suspeito": "#d97706", "baixo": "#4b5563", "confiavel": "#166534", "fabrica": "#1e3a8a"}
+
     def __init__(self, root):
         self.root = root
         self.root.title("ManutençãoPro | Assistente Android")
@@ -773,6 +938,7 @@ class AndroidCleaner:
 
         self.adb_path = tk.StringVar(value=default_adb_path())
         self.aapt_path = default_aapt_path()
+        self.aapt2_path = default_aapt_path("aapt2")
         self.device_id = ""
         self.device_id_error = ""
         self.saved_session = None
@@ -786,28 +952,33 @@ class AndroidCleaner:
         except RuntimeError as error:
             self.saved_session_error = str(error)
         if self.saved_session and self.device_id and self.saved_session["device_id"] != self.device_id:
-            self.saved_session_error = "A sessão salva pertence a outro computador. Peça ao administrador para liberar o vínculo."
+            self.saved_session_error = "A licença salva pertence a outro computador. Entre pelo navegador."
             self.saved_session = None
 
-        self.server = tk.StringVar(
-            value=self.saved_session.get("server", "") if self.saved_session else ""
-        )
+        self.server = tk.StringVar(value=DEFAULT_SERVER)
         self.login_name = tk.StringVar(
             value=self.saved_session.get("login", "") if self.saved_session else ""
         )
-        self.login_password = tk.StringVar()
         self.device = tk.StringVar()
-        initial_status = self.device_id_error or self.saved_session_error or "Entre na plataforma para começar."
+        initial_status = self.device_id_error or self.saved_session_error or "Clique em \"Entrar pelo navegador\" para começar."
         self.status = tk.StringVar(value=initial_status)
         self.app_count = tk.StringVar(value="Aguardando análise")
         self.devices = {}
         self.app_labels = {}
         self.app_icons = {}
         self.app_risks = {}
+        self.app_assessments = {}
+        self.app_metrics = {}
+        self.label_failures = {}
+        self.all_packages = []
+        self.device_labels = {}
         self.scan_progress_text = tk.StringVar(value="")
         self.results = queue.Queue()
         self.busy = False
         self.access_token = ""
+        self.license_data = None
+        self.auth_cancel = threading.Event()
+        self.waiting_browser = False
         self.resume_errors = False
 
         self._configure_theme()
@@ -940,12 +1111,6 @@ class AndroidCleaner:
         ).grid(row=1, column=1, sticky="nw")
         ctk.CTkLabel(
             header,
-            text="Gerencie aplicativos do aparelho conectado com segurança.",
-            font=("Segoe UI", 11),
-            text_color=self.colors["muted"],
-        ).grid(row=2, column=1, sticky="nw", pady=(2, 0))
-        ctk.CTkLabel(
-            header,
             textvariable=self.account_badge,
             corner_radius=12,
             fg_color="#262626",
@@ -961,73 +1126,26 @@ class AndroidCleaner:
         )
         self.auth_card = auth
         auth.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        auth_content.grid_columnconfigure(0, weight=4)
-        auth_content.grid_columnconfigure(1, weight=2)
-        auth_content.grid_columnconfigure(2, weight=2)
-        ctk.CTkLabel(
-            auth_content,
-            text="ENDEREÇO DA PLATAFORMA",
-            font=("Segoe UI", 9, "bold"),
-            text_color=self.colors["muted"],
-        ).grid(row=0, column=0, sticky="w", pady=(0, 6), padx=(0, 8))
-        ctk.CTkLabel(
-            auth_content,
-            text="USUÁRIO OU E-MAIL",
-            font=("Segoe UI", 9, "bold"),
-            text_color=self.colors["muted"],
-        ).grid(row=0, column=1, sticky="w", pady=(0, 6), padx=(8, 8))
-        ctk.CTkLabel(
-            auth_content,
-            text="SENHA",
-            font=("Segoe UI", 9, "bold"),
-            text_color=self.colors["muted"],
-        ).grid(row=0, column=2, sticky="w", pady=(0, 6), padx=(8, 0))
-        self.server_entry = ctk.CTkEntry(
-            auth_content,
-            textvariable=self.server,
-            height=40,
-            corner_radius=10,
-            border_color=self.colors["border"],
-            fg_color=self.colors["input"],
-            text_color=self.colors["text"],
-        )
-        self.server_entry.grid(row=1, column=0, sticky="ew", padx=(0, 8))
-        self.login_entry = ctk.CTkEntry(
-            auth_content,
-            textvariable=self.login_name,
-            height=40,
-            corner_radius=10,
-            border_color=self.colors["border"],
-            fg_color=self.colors["input"],
-            text_color=self.colors["text"],
-        )
-        self.login_entry.grid(row=1, column=1, sticky="ew", padx=8)
-        self.password_entry = ctk.CTkEntry(
-            auth_content,
-            textvariable=self.login_password,
-            show="*",
-            height=40,
-            corner_radius=10,
-            border_color=self.colors["border"],
-            fg_color=self.colors["input"],
-            text_color=self.colors["text"],
-        )
-        self.password_entry.grid(row=1, column=2, sticky="ew", padx=(8, 0))
+        auth_content.grid_columnconfigure(0, weight=1)
         auth_actions = ctk.CTkFrame(auth_content, fg_color="transparent")
-        auth_actions.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(12, 0))
+        auth_actions.grid(row=0, column=0, sticky="ew")
         ctk.CTkLabel(
             auth_actions,
-            text="A sessão fica salva com proteção do Windows. Para trocar de PC, solicite liberação ao administrador.",
+            text=(
+                "O navegador abre no sistema: entre com sua conta e confirme. A licença fica presa a este "
+                "computador e vale por alguns dias, mesmo sem internet. Para usar em outro PC, peça a troca no sistema."
+            ),
             font=("Segoe UI", 10),
             text_color=self.colors["muted"],
             wraplength=640,
             justify="left",
+            anchor="w",
         ).pack(side="left", fill="x", expand=True, padx=(0, 12))
-        self.resume_button = ctk.CTkButton(
+        self.cancel_auth_button = ctk.CTkButton(
             auth_actions,
-            text="Retomar sessão",
-            command=self.resume_saved_session,
-            width=145,
+            text="Cancelar",
+            command=self.cancel_browser_login,
+            width=108,
             height=40,
             corner_radius=10,
             fg_color=self.colors["input"],
@@ -1035,12 +1153,12 @@ class AndroidCleaner:
             text_color=self.colors["text"],
             font=("Segoe UI", 11, "bold"),
         )
-        self.resume_button.pack(side="right", padx=(8, 0))
+        self.cancel_auth_button.pack(side="right", padx=(8, 0))
         self.login_button = ctk.CTkButton(
             auth_actions,
-            text="Entrar",
+            text="Entrar pelo navegador",
             command=self.login,
-            width=108,
+            width=190,
             height=40,
             corner_radius=10,
             fg_color="#ffffff",
@@ -1053,7 +1171,7 @@ class AndroidCleaner:
         connection, connection_content = self._create_card(
             main,
             "Conexão com o Android",
-            "ADB incluído no aplicativo. Ative a Depuração USB e autorize este computador no aparelho.",
+            "Ligue a Depuração USB no celular, conecte o cabo e autorize este computador. Celular tomado por anúncios? Veja o passo a passo.",
         )
         connection.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         connection_content.grid_columnconfigure(1, weight=1)
@@ -1068,7 +1186,7 @@ class AndroidCleaner:
             variable=self.device,
             values=[],
             command=self._device_changed,
-            width=235,
+            width=200,
             height=40,
             corner_radius=10,
             fg_color=self.colors["input"],
@@ -1135,28 +1253,16 @@ class AndroidCleaner:
         self.browse_button.grid(row=0, column=5, padx=(10, 0))
         self.adware_help_button = ctk.CTkButton(
             connection_content,
-            text="Anúncios bloqueando?",
+            text="Passo a passo",
             command=self.show_adware_recovery_guide,
-            width=180,
-            height=34,
+            width=120,
+            height=40,
             corner_radius=10,
             fg_color=self.colors["input"],
             hover_color="#4b4b4b",
             text_color=self.colors["text"],
         )
-        self.adware_help_button.grid(
-            row=1,
-            column=0,
-            columnspan=2,
-            sticky="w",
-            pady=(10, 0),
-        )
-        ctk.CTkLabel(
-            connection_content,
-            text="Veja como usar o Modo de segurança para remover apps de terceiros.",
-            font=("Segoe UI", 9),
-            text_color=self.colors["muted"],
-        ).grid(row=1, column=2, columnspan=4, sticky="w", padx=(10, 0), pady=(10, 0))
+        self.adware_help_button.grid(row=0, column=6, padx=(10, 0))
 
         list_card = ctk.CTkFrame(
             main,
@@ -1167,22 +1273,41 @@ class AndroidCleaner:
         )
         list_card.grid(row=3, column=0, sticky="nsew")
         list_card.columnconfigure(0, weight=1)
-        list_card.rowconfigure(1, weight=1)
+        list_card.rowconfigure(3, weight=1)
+
+        # Cabeçalho da lista: título, contagem e progresso
         list_header = ctk.CTkFrame(list_card, fg_color="transparent")
-        list_header.grid(row=0, column=0, sticky="ew", padx=18, pady=(12, 8))
+        list_header.grid(row=0, column=0, sticky="ew", padx=18, pady=(12, 6))
         list_header.columnconfigure(0, weight=1)
         ctk.CTkLabel(
             list_header,
-            text="Aplicativos instalados pelo usuário",
+            text="Aplicativos do celular",
             font=("Segoe UI", 15, "bold"),
             text_color=self.colors["text"],
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(
             list_header,
-            text="Triagem local por permissões: sinais não confirmam adware nem garantem que um app seja seguro.",
+            text="Os mais arriscados aparecem primeiro. Clique em um app para ver o motivo e confira antes de remover.",
             font=("Segoe UI", 10),
             text_color=self.colors["muted"],
         ).grid(row=1, column=0, sticky="w", pady=(3, 0))
+        ctk.CTkLabel(
+            list_header,
+            textvariable=self.scan_progress_text,
+            font=("Segoe UI", 9),
+            text_color=self.colors["muted"],
+        ).grid(row=0, column=1, sticky="e", padx=(12, 0))
+        self.scan_progress = ctk.CTkProgressBar(
+            list_header,
+            width=180,
+            height=8,
+            corner_radius=4,
+            fg_color=self.colors["input"],
+            progress_color=self.colors["accent"],
+        )
+        self.scan_progress.grid(row=0, column=2, sticky="e", padx=(10, 0))
+        self.scan_progress.set(0)
+        self.scan_progress.grid_remove()
         ctk.CTkLabel(
             list_header,
             textvariable=self.app_count,
@@ -1190,63 +1315,110 @@ class AndroidCleaner:
             fg_color="#262626",
             text_color=self.colors["muted"],
             font=("Segoe UI", 9, "bold"),
-        ).grid(row=0, column=1, rowspan=2, sticky="e", padx=(12, 0), ipadx=12, ipady=7)
-        ctk.CTkLabel(
-            list_header,
-            textvariable=self.scan_progress_text,
-            font=("Segoe UI", 9),
-            text_color=self.colors["muted"],
-        ).grid(row=2, column=0, sticky="w", pady=(8, 0))
-        self.scan_progress = ctk.CTkProgressBar(
-            list_header,
-            width=220,
-            height=8,
-            corner_radius=4,
-            fg_color=self.colors["input"],
-            progress_color=self.colors["accent"],
-        )
-        self.scan_progress.grid(row=2, column=1, sticky="e", padx=(12, 0), pady=(8, 0))
-        self.scan_progress.set(0)
-        self.scan_progress.grid_remove()
+        ).grid(row=0, column=3, rowspan=2, sticky="e", padx=(12, 0), ipadx=12, ipady=7)
 
-        list_frame = ctk.CTkFrame(list_card, fg_color="transparent")
-        list_frame.grid(row=1, column=0, sticky="nsew", padx=18)
-        list_frame.columnconfigure(0, weight=1)
-        list_frame.rowconfigure(0, weight=1)
-        tree_host = ttk.Frame(list_frame, style="TreeHost.TFrame")
+        # Aviso do Modo de segurança
+        self.safe_mode_banner = ctk.CTkLabel(
+            list_card,
+            text="✓ Celular em Modo de segurança: os anúncios ficam parados e os apps podem ser removidos com calma.",
+            fg_color="#14361f",
+            text_color="#86efac",
+            corner_radius=10,
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        )
+        self.safe_mode_banner.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6), ipadx=10, ipady=6)
+        self.safe_mode_banner.grid_remove()
+
+        # Filtros: suspeitos / todos / confiáveis, e busca
+        toolbar = ctk.CTkFrame(list_card, fg_color="transparent")
+        toolbar.grid(row=2, column=0, sticky="ew", padx=18, pady=(2, 8))
+        toolbar.columnconfigure(1, weight=1)
+        self.filter_mode = "suspeitos"
+        self.filter_buttons = ctk.CTkSegmentedButton(
+            toolbar,
+            values=[self.FILTER_LABELS[key] for key in self.FILTER_ORDER],
+            command=self._filter_changed,
+            height=34,
+            corner_radius=10,
+            fg_color=self.colors["input"],
+            selected_color=self.colors["accent"],
+            selected_hover_color=self.colors["accent_hover"],
+            unselected_color=self.colors["input"],
+            unselected_hover_color="#4b4b4b",
+            text_color=self.colors["text"],
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.filter_buttons.set(self.FILTER_LABELS["suspeitos"])
+        self.filter_buttons.grid(row=0, column=0, sticky="w")
+        self.search_entry = ctk.CTkEntry(
+            toolbar,
+            placeholder_text="Buscar por nome ou pacote",
+            height=34,
+            corner_radius=10,
+            border_color=self.colors["border"],
+            fg_color=self.colors["input"],
+            text_color=self.colors["text"],
+        )
+        self.search_entry.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        self.search_entry.bind("<KeyRelease>", lambda _event: self._render_app_list())
+
+        # Lista (esquerda) e detalhes do app selecionado (direita)
+        body = ctk.CTkFrame(list_card, fg_color="transparent")
+        body.grid(row=3, column=0, sticky="nsew", padx=18)
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        tree_host = ttk.Frame(body, style="TreeHost.TFrame")
         tree_host.grid(row=0, column=0, sticky="nsew")
         tree_host.columnconfigure(0, weight=1)
         tree_host.rowconfigure(0, weight=1)
         self.app_list = ttk.Treeview(
             tree_host,
-            columns=("usage", "notifications", "battery", "risk"),
+            columns=("risk", "reasons", "origin", "installed"),
             show="tree headings",
             selectmode="extended",
             height=12,
         )
         self.app_list.heading("#0", text="APLICATIVO", anchor="w")
-        self.app_list.heading("usage", text="USO (MIN)", anchor="e")
-        self.app_list.heading("notifications", text="AVISOS ATIVOS", anchor="e")
-        self.app_list.heading("battery", text="BATERIA (mAh)", anchor="e")
-        self.app_list.heading("risk", text="TRIAGEM", anchor="w")
-        self.app_list.column("#0", anchor="w", width=620, minwidth=280, stretch=True)
-        self.app_list.column("usage", anchor="e", width=110, minwidth=90, stretch=False)
-        self.app_list.column("notifications", anchor="e", width=130, minwidth=110, stretch=False)
-        self.app_list.column("battery", anchor="e", width=125, minwidth=110, stretch=False)
-        self.app_list.column("risk", anchor="w", width=190, minwidth=160, stretch=False)
-        self.app_list.tag_configure("adware_suspect", foreground=self.colors["danger"])
+        self.app_list.heading("risk", text="RISCO", anchor="w")
+        self.app_list.heading("reasons", text="POR QUÊ", anchor="w")
+        self.app_list.heading("origin", text="ORIGEM", anchor="w")
+        self.app_list.heading("installed", text="INSTALADO", anchor="w")
+        self.app_list.column("#0", anchor="w", width=290, minwidth=200, stretch=True)
+        self.app_list.column("risk", anchor="w", width=120, minwidth=110, stretch=False)
+        self.app_list.column("reasons", anchor="w", width=300, minwidth=160, stretch=True)
+        self.app_list.column("origin", anchor="w", width=170, minwidth=120, stretch=False)
+        self.app_list.column("installed", anchor="w", width=100, minwidth=90, stretch=False)
+        self.app_list.tag_configure("alto", foreground="#f87171")
+        self.app_list.tag_configure("suspeito", foreground="#fbbf24")
+        self.app_list.tag_configure("baixo", foreground=self.colors["text"])
+        self.app_list.tag_configure("confiavel", foreground=self.colors["muted"])
+        self.app_list.tag_configure("fabrica", foreground=self.colors["muted"])
+        self.app_list.tag_configure("analisando", foreground=self.colors["muted"])
         self.app_list.grid(row=0, column=0, sticky="nsew")
         scrollbar = ttk.Scrollbar(tree_host, orient="vertical", command=self.app_list.yview)
         scrollbar.grid(row=0, column=1, sticky="ns")
         self.app_list.configure(yscrollcommand=scrollbar.set)
+        self.app_list.bind("<<TreeviewSelect>>", lambda _event: self._show_app_details())
+
+        self.details_panel = ctk.CTkScrollableFrame(
+            body,
+            width=320,
+            fg_color="#191919",
+            border_color=self.colors["border"],
+            border_width=1,
+            corner_radius=14,
+        )
+        self.details_panel.grid(row=0, column=1, sticky="ns", padx=(12, 0))
+        self._show_app_details()
 
         list_actions = ctk.CTkFrame(list_card, fg_color="transparent")
-        list_actions.grid(row=2, column=0, sticky="ew", padx=18, pady=(10, 12))
+        list_actions.grid(row=4, column=0, sticky="ew", padx=18, pady=(10, 12))
         self.select_all_button = ctk.CTkButton(
             list_actions,
-            text="Selecionar todos",
+            text="Selecionar alto risco",
             command=self.select_all,
-            width=130,
+            width=150,
             height=34,
             corner_radius=10,
             fg_color=self.colors["input"],
@@ -1268,8 +1440,8 @@ class AndroidCleaner:
         self.clear_selection_button.pack(side="left", padx=8)
         self.risk_details_button = ctk.CTkButton(
             list_actions,
-            text="Sinais de risco",
-            command=self.show_risk_details,
+            text="Reiniciar celular",
+            command=self.reboot_device,
             width=140,
             height=36,
             corner_radius=10,
@@ -1337,118 +1509,129 @@ class AndroidCleaner:
     def _refresh_auth_controls(self):
         enabled = bool(self.access_token) and not self.busy
         if self.access_token:
-            self.account_badge.set("SESSÃO ATIVA · {}".format(self.login_name.get()))
+            badge = "LICENÇA ATIVA · {}".format(self.login_name.get())
+            if self.license_data:
+                badge += " · vence em " + remaining_text(self.license_data)
+            self.account_badge.set(badge)
             self.auth_card.grid_remove()
         else:
             self.account_badge.set("MÓDULO DESKTOP")
             self.auth_card.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         self._set_app_controls(enabled)
-        entry_state = "disabled" if self.busy or self.access_token else "normal"
-        self.server_entry.configure(state=entry_state)
-        self.login_entry.configure(state=entry_state)
         self.login_button.configure(
             state="normal" if not self.busy and not self.access_token and bool(self.device_id) else "disabled"
         )
-        self.resume_button.configure(
-            state="normal"
-            if not self.busy and not self.access_token and self.saved_session and self.device_id
-            else "disabled"
-        )
+        self.cancel_auth_button.configure(state="normal" if self.waiting_browser else "disabled")
         self.logout_button.configure(state="normal" if enabled else "disabled")
 
     def login(self):
         server = self.server.get().strip()
-        login = self.login_name.get().strip()
-        password = self.login_password.get()
         if not self.device_id:
             messagebox.showerror("Vínculo deste PC indisponível", self.device_id_error, parent=self.root)
             return
-        if not server or not login or not password:
-            messagebox.showinfo("Entrar", "Informe o endereço da plataforma, usuário/e-mail e senha.", parent=self.root)
+        if not server:
+            messagebox.showinfo("Entrar", "Informe o endereço da plataforma.", parent=self.root)
+            return
+        try:
+            license_url(server, "autorizar")
+        except ValueError as error:
+            messagebox.showerror("Endereço inválido", str(error), parent=self.root)
+            return
+        try:
+            authorization = BrowserAuthorization(self.device_id)
+        except OSError as error:
+            messagebox.showerror("Entrar", "Não foi possível preparar a entrada pelo navegador: " + str(error), parent=self.root)
             return
 
-        computer_name = device_name()
+        url = authorize_url(server, self.device_id, device_name(), authorization.port, authorization.state)
+        self.auth_cancel = threading.Event()
+        cancel = self.auth_cancel
+        device_id = self.device_id
 
         def work():
-            result = license_request(
-                server,
-                "login",
-                {
-                    "login": login,
-                    "password": password,
-                    "device_id": self.device_id,
-                    "device_name": computer_name,
-                },
-            )
+            if not webbrowser.open(url):
+                raise RuntimeError("Não consegui abrir o navegador. Copie este endereço no navegador: " + url)
+            license_text, data = authorization.wait(cancel)
             session = {
                 "server": server,
-                "login": login,
-                "token": result.get("token", ""),
-                "device_id": self.device_id,
+                "login": str(data.get("store_name") or "Loja")[:80],
+                "token": license_text,
+                "device_id": device_id,
+                "last_seen": int(time.time()),
             }
-            if not re.fullmatch(r"[a-f0-9]{64}", session["token"]):
-                raise RuntimeError("A plataforma não retornou um token de acesso válido.")
             save_session(session)
-            return session
+            return session, data
 
-        self._start_task("Validando conta e vinculando este PC...", work, self._login_finished)
+        self.waiting_browser = True
+        self._start_task("Aguardando você entrar e confirmar no navegador...", work, self._login_finished)
 
-    def _login_finished(self, session, error):
+    def cancel_browser_login(self):
+        self.auth_cancel.set()
+
+    def _login_finished(self, result, error):
+        self.waiting_browser = False
         if error:
             self.status.set(error)
-            messagebox.showerror("Acesso não autorizado", error, parent=self.root)
+            self._refresh_auth_controls()
+            if "cancelada" not in error:
+                messagebox.showerror("Acesso não liberado", error, parent=self.root)
             return
 
-        self.saved_session = session
-        self.access_token = session["token"]
-        self.server.set(session["server"])
-        self.login_name.set(session["login"])
-        self.login_password.set("")
-        self.status.set("Acesso ativo neste PC. A sessão foi salva com proteção do Windows.")
-        self._refresh_auth_controls()
+        session, data = result
+        self._activate_session(session, data)
+        self.status.set("App liberado neste PC. A licença vale por {}.".format(remaining_text(data)))
         self.refresh_devices()
+
+    def _activate_session(self, session, data):
+        self.saved_session = session
+        self.license_data = data
+        self.access_token = session["token"]
+        self.login_name.set(session["login"])
+        self._refresh_auth_controls()
 
     def resume_saved_session(self, show_errors=True):
         if not self.saved_session:
-            self.status.set("Não há sessão salva para retomar.")
+            self.status.set("Não há licença salva. Entre pelo navegador.")
             return
 
         session = dict(self.saved_session)
         if session["device_id"] != self.device_id:
-            self.status.set("A sessão salva pertence a outro computador. Peça ao administrador para liberar o vínculo.")
+            self.status.set("A licença salva pertence a outro computador. Entre pelo navegador.")
             return
 
         self.resume_errors = show_errors
 
         def work():
-            require_module_access(session["server"], session["token"], session["device_id"])
-            return session
+            now = int(time.time())
+            last_seen = session.get("last_seen")
+            if isinstance(last_seen, int) and now < last_seen - CLOCK_SKEW_SECONDS:
+                raise LicenseError("A data do computador voltou no tempo. Acerte a data e a hora do Windows.")
+            data = decode_license(session["token"], session["device_id"], now=now)
+            session["last_seen"] = max(now, last_seen if isinstance(last_seen, int) else 0)
+            try:
+                save_session(session)
+            except RuntimeError:
+                pass
+            return session, data
 
-        self._start_task("Validando sessão salva neste PC...", work, self._resume_finished)
+        self._start_task("Conferindo a licença deste PC...", work, self._resume_finished)
 
-    def _resume_finished(self, session, error):
+    def _resume_finished(self, result, error):
         if error:
-            self.status.set("Não foi possível retomar a sessão: " + error)
+            self.status.set(error)
             if self.resume_errors:
-                messagebox.showwarning(
-                    "Sessão não validada",
-                    "Confira sua conexão. Se o computador foi trocado ou o módulo foi revogado, fale com o administrador.\n\n"
-                    + error,
-                    parent=self.root,
-                )
+                messagebox.showwarning("Licença não validada", error, parent=self.root)
             return
 
-        self.saved_session = session
-        self.access_token = session["token"]
-        self.server.set(session["server"])
-        self.login_name.set(session["login"])
-        self.status.set("Sessão retomada. Este PC continua vinculado à conta.")
-        self._refresh_auth_controls()
+        session, data = result
+        self._activate_session(session, data)
+        if data["exp"] - time.time() < 86400:
+            self.status.set("Licença vence em {}. Saia e entre pelo navegador para renovar.".format(remaining_text(data)))
+        else:
+            self.status.set("Licença ativa neste PC por mais {}.".format(remaining_text(data)))
         self.refresh_devices()
 
     def logout(self):
-        token = self.access_token
-        server = self.saved_session["server"] if self.saved_session else self.server.get().strip()
         try:
             clear_session()
         except RuntimeError as error:
@@ -1456,8 +1639,8 @@ class AndroidCleaner:
             return
 
         self.access_token = ""
+        self.license_data = None
         self.saved_session = None
-        self.login_password.set("")
         self._refresh_auth_controls()
         self.app_list.delete(*self.app_list.get_children())
         self.app_labels = {}
@@ -1465,19 +1648,7 @@ class AndroidCleaner:
         self.device.set("")
         self.devices = {}
         self.device_combo.configure(values=[])
-
-        if token:
-            def work():
-                return license_request(server, "logout", payload={}, token=token, device_id=self.device_id)
-            self._start_task("Encerrando sessão...", work, self._logout_finished)
-        else:
-            self.status.set("Sessão local encerrada. O vínculo deste PC permanece até o administrador liberá-lo.")
-
-    def _logout_finished(self, _result, error):
-        if error:
-            self.status.set("Sessão local encerrada; não foi possível confirmar a revogação no servidor: " + error)
-        else:
-            self.status.set("Sessão encerrada. O vínculo deste PC permanece até o administrador liberá-lo.")
+        self.status.set("Você saiu. Este PC continua vinculado à loja; para usar em outro, peça a troca no sistema.")
 
     def choose_adb(self):
         path = filedialog.askopenfilename(
@@ -1489,35 +1660,56 @@ class AndroidCleaner:
             self.refresh_devices()
 
     def show_adware_recovery_guide(self):
-        messagebox.showinfo(
-            "Anúncios bloqueando o celular?",
-            (
-                "O Modo de segurança desativa temporariamente apps instalados por você "
-                "e pode liberar a tela para remover o app que mostra os anúncios.\n\n"
-                "1. Tente abrir o menu de energia do celular. Toque e segure "
-                "'Desligar' até aparecer a opção de reiniciar em Modo de segurança; "
-                "confirme.\n\n"
-                "2. Se os anúncios impedirem isso, desligue o aparelho. Ligue-o e, "
-                "quando aparecer o logotipo, mantenha Volume para baixo pressionado "
-                "até a tela inicial. O método pode variar por fabricante.\n\n"
-                "3. No Modo de segurança, abra Configurações > Aplicativos. Revise "
-                "apps instalados recentemente e desinstale somente o que reconhecer "
-                "como indesejado. Para anúncios sobre outros apps, revise também "
-                "Acesso especial > Exibir sobre outros apps.\n\n"
-                "4. Reinicie normalmente para sair do Modo de segurança. Isso não "
-                "apaga seus dados. Não escolha opções de redefinição de fábrica.\n\n"
-                "A Depuração USB não pode ser ativada remotamente: o Android exige "
-                "que você a habilite e autorize este computador no próprio celular."
-            ),
-            parent=self.root,
+        """Passo a passo por marca: Modo de segurança, Opções do desenvolvedor e Depuração USB."""
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Passo a passo: celular com anúncios")
+        dialog.geometry("720x620")
+        dialog.minsize(560, 480)
+        dialog.configure(fg_color=self.colors["background"])
+        dialog.transient(self.root)
+        ctk.CTkLabel(
+            dialog,
+            text=adware_rules.GUIDE_INTRO,
+            wraplength=660,
+            justify="left",
+            font=("Segoe UI", 11),
+            text_color=self.colors["text"],
+        ).pack(fill="x", padx=22, pady=(20, 10))
+        tabs = ctk.CTkTabview(
+            dialog,
+            fg_color=self.colors["card"],
+            segmented_button_selected_color=self.colors["accent"],
+            segmented_button_selected_hover_color=self.colors["accent_hover"],
         )
+        tabs.pack(fill="both", expand=True, padx=22, pady=(0, 10))
+        for brand, steps in adware_rules.GUIDE_STEPS.items():
+            frame = ctk.CTkScrollableFrame(tabs.add(brand), fg_color="transparent")
+            frame.pack(fill="both", expand=True)
+            for title, body in steps + adware_rules.GUIDE_FINISH:
+                ctk.CTkLabel(frame, text=title, font=("Segoe UI", 12, "bold"), text_color=self.colors["text"],
+                             anchor="w").pack(fill="x", padx=8, pady=(10, 2))
+                ctk.CTkLabel(frame, text=body, font=("Segoe UI", 10), text_color=self.colors["muted"],
+                             wraplength=600, justify="left", anchor="w").pack(fill="x", padx=8)
+        ctk.CTkButton(
+            dialog,
+            text="Fechar",
+            command=dialog.destroy,
+            width=110,
+            height=36,
+            corner_radius=10,
+            fg_color=self.colors["input"],
+            hover_color="#4b4b4b",
+            text_color=self.colors["text"],
+        ).pack(anchor="e", padx=22, pady=(0, 16))
+
+    def _selected_serial(self):
+        value = self.device.get().strip()
+        return getattr(self, "device_labels", {}).get(value, value)
 
     def _device_changed(self, _event=None):
-        serial = self.device.get()
-        if serial and self.devices.get(serial) != "device":
-            self.status.set("Desbloqueie o celular e autorize a depuração USB neste computador.")
-        else:
-            self.status.set("Dispositivo autorizado. Clique em Analisar apps.")
+        serial = self._selected_serial()
+        if serial:
+            self.status.set(adware_rules.device_state_help(self.devices.get(serial, "")))
 
     def refresh_devices(self):
         if not self.access_token:
@@ -1533,7 +1725,7 @@ class AndroidCleaner:
             result = run_adb(adb_path, ["devices", "-l"])
             if result.returncode != 0:
                 raise RuntimeError((result.stderr or result.stdout).strip() or "Falha ao consultar dispositivos.")
-            return parse_devices(result.stdout)
+            return adware_rules.parse_device_list(result.stdout)
 
         self._start_task("Verificando dispositivos...", work, self._devices_loaded)
 
@@ -1543,26 +1735,35 @@ class AndroidCleaner:
             messagebox.showerror("Erro ao consultar ADB", error, parent=self.root)
             return
 
-        self.devices = dict(devices)
-        serials = [serial for serial, _state in devices]
-        self.device_combo.configure(values=serials)
-        if self.device.get() not in serials:
-            authorized = [serial for serial, state in devices if state == "device"]
-            self.device.set(authorized[0] if len(authorized) == 1 else (serials[0] if serials else ""))
+        # Aceita o formato antigo [(serial, estado)] e o novo [{serial, state, model}]
+        devices = [
+            item if isinstance(item, dict) else {"serial": item[0], "state": item[1], "model": ""}
+            for item in devices
+        ]
+        state_text = {"device": "autorizado", "unauthorized": "falta autorizar", "offline": "sem resposta"}
+        self.devices = {item["serial"]: item["state"] for item in devices}
+        self.device_labels = {}
+        for item in devices:
+            name = item.get("model") or item["serial"]
+            label = "{} · {}".format(name, state_text.get(item["state"], item["state"]))
+            if label in self.device_labels:
+                label = "{} ({})".format(label, item["serial"])
+            self.device_labels[label] = item["serial"]
+        labels = list(self.device_labels)
+        self.device_combo.configure(values=labels)
+        current = self._selected_serial()
+        if current not in self.devices:
+            authorized = [label for label, serial in self.device_labels.items() if self.devices[serial] == "device"]
+            self.device.set(authorized[0] if len(authorized) == 1 else (labels[0] if labels else ""))
+        else:
+            self.device.set(next((label for label, serial in self.device_labels.items() if serial == current), ""))
 
-        authorized_count = sum(1 for _serial, state in devices if state == "device")
+        authorized_count = sum(1 for item in devices if item["state"] == "device")
         if authorized_count == 0:
             if devices:
-                self.status.set(
-                    "Celular encontrado, mas não autorizado. Desbloqueie-o e aceite no Android a solicitação "
-                    "'Permitir depuração USB'."
-                )
+                self.status.set(adware_rules.device_state_help(devices[0]["state"]))
             else:
-                self.status.set(
-                    "O ADB não encontrou o celular. 'Transferência de arquivos' não ativa a depuração USB: "
-                    "ative Opções do desenvolvedor > Depuração USB, desbloqueie o aparelho e aceite a autorização. "
-                    "Se não aparecer, verifique o cabo de dados e o driver ADB do fabricante."
-                )
+                self.status.set(adware_rules.no_device_help())
         elif authorized_count > 1:
             self.status.set("Selecione o celular correto e clique em Analisar apps.")
         else:
@@ -1572,14 +1773,14 @@ class AndroidCleaner:
         if not self.access_token:
             messagebox.showinfo("Acesso necessário", "Entre na plataforma para validar o módulo.", parent=self.root)
             return
-        serial = self.device.get().strip()
+        serial = self._selected_serial()
         if not serial:
-            messagebox.showinfo("Nenhum dispositivo", "Conecte e autorize um celular primeiro.", parent=self.root)
+            messagebox.showinfo("Nenhum dispositivo", adware_rules.no_device_help(), parent=self.root)
             return
         if self.devices.get(serial) != "device":
             messagebox.showwarning(
-                "Depuração USB não autorizada",
-                "Desbloqueie o celular e aceite a solicitação de depuração USB.",
+                "Celular ainda não autorizado",
+                adware_rules.device_state_help(self.devices.get(serial, "")),
                 parent=self.root,
             )
             return
@@ -1612,6 +1813,7 @@ class AndroidCleaner:
             available = []
             labels = {}
             scan_permissions = {}
+            label_failures = {}
 
             def report_permissions(package, permissions):
                 scan_permissions[package] = permissions
@@ -1709,6 +1911,8 @@ class AndroidCleaner:
                         package_versions,
                         progress_callback=report_package_progress,
                         permissions_callback=report_permissions,
+                        aapt2_path=getattr(self, "aapt2_path", None),
+                        failures=label_failures,
                     )
                     warnings.extend(label_warnings)
                     if missing_labels:
@@ -1791,8 +1995,16 @@ class AndroidCleaner:
                 else:
                     available.append(name)
 
+            # Sinais de adware: origem, ícone, permissões concedidas, acessos especiais
+            self.results.put(("scan_phase", "Verificando origem e comportamento dos apps..."))
+            signals = collect_adware_signals(adb_path, serial, warnings)
+
             metrics = {}
-            risks = {}
+            notification_counts = parsed_metrics["notifications"] or {}
+            busy_counts = sorted((count for count in notification_counts.values() if count >= 3), reverse=True)
+            high_threshold = busy_counts[max(0, len(busy_counts) // 10 - 1)] if busy_counts else None
+            setup_time = adware_rules.factory_install_time(signals["install_info"], signals["installers"])
+            assessments = {}
             for package in packages:
                 metrics[package] = {
                     "usage": parsed_metrics["usage"].get(package, 0)
@@ -1805,23 +2017,44 @@ class AndroidCleaner:
                     if parsed_metrics["battery"] is not None
                     else None,
                 }
-                is_system = (
-                    package in system_packages
-                    if system_packages is not None
-                    else None
+                install = signals["install_info"].get(package, {})
+                installer = signals["installers"].get(package, install.get("installer"))
+                first_install = install.get("first_install")
+                preinstalled = bool(
+                    not installer
+                    and first_install
+                    and setup_time
+                    and abs((first_install - setup_time).total_seconds()) <= 6 * 3600
                 )
-                risks[package] = assess_adware_risk(
-                    scan_permissions.get(package),
-                    is_system,
-                )
+                assessments[package] = assess_app({
+                    "package": package,
+                    "label": labels.get(package) or "",
+                    "permissions": scan_permissions.get(package),
+                    "installer": installer,
+                    "preinstalled": preinstalled,
+                    "has_launcher": (package in signals["launcher"]) if signals["launcher"] is not None else None,
+                    "overlay_granted": (package in signals["overlay"]) if signals["overlay"] is not None else None,
+                    "accessibility": package in signals["accessibility"],
+                    "device_admin": package in signals["admins"],
+                    "notification_listener": package in signals["listeners"],
+                    "default_home": package in signals["home"],
+                    "first_install": first_install,
+                    "notifications_high": bool(
+                        high_threshold and notification_counts.get(package, 0) >= high_threshold
+                    ),
+                })
+                assessments[package]["first_install"] = first_install
+                assessments[package]["installer"] = installer
 
             return {
                 "packages": packages,
                 "labels": labels,
                 "metrics": metrics,
-                "risks": risks,
+                "assessments": assessments,
+                "label_failures": label_failures,
                 "available": available,
                 "warnings": warnings,
+                "safe_mode": signals["safe_mode"],
             }
 
         self._start_task("Listando apps instalados pelo usuário...", work, self._packages_loaded)
@@ -1831,6 +2064,12 @@ class AndroidCleaner:
         self.app_labels = {}
         self.app_icons = {}
         self.app_risks = {}
+        self.app_assessments = {}
+        self.app_metrics = {}
+        self.label_failures = {}
+        self.all_packages = []
+        self.safe_mode_banner.grid_remove()
+        self._show_app_details()
         self.app_count.set("Preparando análise...")
         self.scan_progress_text.set("Localizando aplicativos...")
         self.scan_progress.set(0)
@@ -1843,22 +2082,59 @@ class AndroidCleaner:
                 "",
                 "end",
                 iid=package,
-                text=package,
-                values=("...", "...", "...", "Analisando..."),
+                text=friendly_name(package),
+                image=self._letter_icon(friendly_name(package)),
+                values=("Analisando...", "", "", ""),
+                tags=("analisando",),
             )
         self.app_count.set("0 / {} apps".format(len(packages)))
         self.scan_progress_text.set("Carregando nomes e ícones...")
         self.scan_progress.set(0)
 
-    def _create_app_icon(self, icon_data):
+    def _create_app_icon(self, icon_data, size=28):
         if not icon_data:
             return None
         try:
             image = tk.PhotoImage(master=self.root, data=icon_data)
         except tk.TclError:
             return None
-        scale = max(1, (max(image.width(), image.height()) + 27) // 28)
+        scale = max(1, (max(image.width(), image.height()) + size - 1) // size)
         return image.subsample(scale, scale) if scale > 1 else image
+
+    def _letter_icon(self, name, size=28):
+        """Ícone com a inicial do app, quando o APK não tem um ícone que dê para mostrar."""
+        cache = getattr(self, "_letter_icons", None)
+        if cache is None:
+            cache = self._letter_icons = {}
+        letter = (name or "?").strip()[:1].upper() or "?"
+        key = (letter, size)
+        if key in cache:
+            return cache[key]
+        palette = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "#ef4444", "#64748b"]
+        color = palette[ord(letter) % len(palette)]
+        try:
+            from PIL import ImageDraw, ImageFont
+            image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            draw.rounded_rectangle((0, 0, size - 1, size - 1), radius=size // 4, fill=color)
+            try:
+                font = ImageFont.truetype("segoeuib.ttf", int(size * 0.55))
+            except OSError:
+                try:
+                    font = ImageFont.load_default(size=int(size * 0.55))
+                except TypeError:
+                    font = ImageFont.load_default()
+            draw.text((size / 2, size / 2), letter, fill="#ffffff", font=font, anchor="mm")
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            photo = tk.PhotoImage(master=self.root, data=base64.b64encode(buffer.getvalue()).decode("ascii"))
+        except (tk.TclError, OSError, ValueError, AttributeError):
+            photo = ""
+        cache[key] = photo
+        return photo
+
+    def _display_name(self, package):
+        return self.app_labels.get(package) or friendly_name(package)
 
     def _app_scan_progress(self, completed, total, package, label, icon_data):
         if label:
@@ -1867,11 +2143,14 @@ class AndroidCleaner:
             image = self._create_app_icon(icon_data)
             if image:
                 self.app_icons[package] = image
+                if not hasattr(self, "app_icon_data"):
+                    self.app_icon_data = {}
+                self.app_icon_data[package] = icon_data
         if self.app_list.exists(package):
             self.app_list.item(
                 package,
-                text=self.app_labels.get(package, package),
-                image=self.app_icons.get(package, ""),
+                text=self._display_name(package),
+                image=self.app_icons.get(package) or self._letter_icon(self._display_name(package)),
             )
         self.app_count.set("{}/{} apps".format(completed, total))
         self.scan_progress_text.set("Carregando nomes e ícones...")
@@ -1882,6 +2161,175 @@ class AndroidCleaner:
         self.scan_progress.set(0)
         self.scan_progress.grid_remove()
 
+    # ---------- Lista organizada ----------
+
+    def _filter_counts(self):
+        counts = {"suspeitos": 0, "todos": len(self.all_packages), "confiaveis": 0}
+        for package in self.all_packages:
+            level = self.app_assessments.get(package, {}).get("level")
+            if level in ("alto", "suspeito", "baixo"):
+                counts["suspeitos"] += 1
+            elif level in ("confiavel", "fabrica"):
+                counts["confiaveis"] += 1
+        return counts
+
+    def _update_filter_labels(self):
+        counts = self._filter_counts()
+        labels = {key: "{} ({})".format(self.FILTER_LABELS[key], counts[key]) for key in self.FILTER_ORDER}
+        self._filter_lookup = {value: key for key, value in labels.items()}
+        self.filter_buttons.configure(values=[labels[key] for key in self.FILTER_ORDER])
+        self.filter_buttons.set(labels[self.filter_mode])
+
+    def _filter_changed(self, value):
+        lookup = getattr(self, "_filter_lookup", {})
+        self.filter_mode = lookup.get(value) or next(
+            (key for key, label in self.FILTER_LABELS.items() if value.startswith(label)), "todos"
+        )
+        self._render_app_list()
+
+    def _package_visible(self, package):
+        level = self.app_assessments.get(package, {}).get("level")
+        if self.filter_mode == "suspeitos" and level not in ("alto", "suspeito", "baixo"):
+            return False
+        if self.filter_mode == "confiaveis" and level not in ("confiavel", "fabrica"):
+            return False
+        term = (self.search_entry.get() if hasattr(self, "search_entry") else "").strip().casefold()
+        if term and term not in self._display_name(package).casefold() and term not in package.casefold():
+            return False
+        return True
+
+    def _render_app_list(self):
+        if not self.all_packages:
+            return
+        selected = set(self.app_list.selection())
+        self.app_list.delete(*self.app_list.get_children())
+        visible = [package for package in self.all_packages if self._package_visible(package)]
+        for package in visible:
+            assessment = self.app_assessments.get(package, {})
+            level = assessment.get("level", "baixo")
+            first_install = assessment.get("first_install")
+            reasons = assessment.get("reasons") or []
+            self.app_list.insert(
+                "",
+                "end",
+                iid=package,
+                text=self._display_name(package),
+                image=self.app_icons.get(package) or self._letter_icon(self._display_name(package)),
+                values=(
+                    "{} · {}".format(assessment.get("level_text", "—"), assessment.get("score", 0))
+                    if level in ("alto", "suspeito", "baixo") and assessment.get("score")
+                    else assessment.get("level_text", "—"),
+                    " · ".join(reasons) if reasons else ("—" if level in ("confiavel", "fabrica") else "nenhum sinal"),
+                    assessment.get("origin", "—"),
+                    first_install.strftime("%d/%m/%Y") if first_install else "—",
+                ),
+                tags=(level,),
+            )
+        keep = [package for package in selected if self.app_list.exists(package)]
+        if keep:
+            self.app_list.selection_set(keep)
+        shown = len(visible)
+        total = len(self.all_packages)
+        self.app_count.set("{} de {} apps".format(shown, total) if shown != total else "{} apps".format(total))
+        if not visible and self.filter_mode == "suspeitos":
+            self.status.set("Nenhum app para revisar. Veja a aba Todos para conferir a lista completa.")
+
+    def _show_app_details(self):
+        panel = self.details_panel
+        for child in panel.winfo_children():
+            child.destroy()
+        selected = list(self.app_list.selection()) if self.all_packages else []
+
+        def text(value, size=10, color=None, bold=False, pady=(0, 4)):
+            ctk.CTkLabel(
+                panel,
+                text=value,
+                font=("Segoe UI", size, "bold" if bold else "normal"),
+                text_color=color or self.colors["text"],
+                wraplength=290,
+                justify="left",
+                anchor="w",
+            ).pack(fill="x", padx=12, pady=pady)
+
+        if not selected:
+            text("Detalhes do app", 13, bold=True, pady=(14, 4))
+            text("Clique em um app da lista para ver por que ele foi marcado, de onde veio e quando foi instalado.", 10, self.colors["muted"])
+            text("Cores da lista", 10, bold=True, pady=(14, 4))
+            for level, label in (("alto", "Alto risco: remova se não reconhecer"), ("suspeito", "Suspeito: confira com o cliente"),
+                                 ("baixo", "Baixo risco: provavelmente comum"), ("confiavel", "Confiável ou de fábrica")):
+                ctk.CTkLabel(panel, text="  " + label, fg_color=self.LEVEL_COLORS[level], corner_radius=8, text_color="#ffffff",
+                             font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=12, pady=2)
+            return
+        if len(selected) > 1:
+            text("{} apps selecionados".format(len(selected)), 13, bold=True, pady=(14, 4))
+            for package in selected[:12]:
+                text("• " + self._display_name(package), 10, self.colors["muted"], pady=(0, 2))
+            if len(selected) > 12:
+                text("e mais {}...".format(len(selected) - 12), 10, self.colors["muted"])
+            return
+
+        package = selected[0]
+        assessment = self.app_assessments.get(package, {})
+        metrics = self.app_metrics.get(package, {})
+        header = ctk.CTkFrame(panel, fg_color="transparent")
+        header.pack(fill="x", padx=12, pady=(14, 6))
+        icon_data = getattr(self, "app_icon_data", {}).get(package)
+        icon = None
+        if icon_data:
+            try:
+                icon = ctk.CTkImage(Image.open(io.BytesIO(base64.b64decode(icon_data))), size=(48, 48))
+            except (OSError, ValueError):
+                icon = None
+        ctk.CTkLabel(header, text="" if icon else self._display_name(package)[:1].upper(), image=icon, width=48, height=48,
+                     fg_color="transparent" if icon else "#3b82f6", corner_radius=12, font=("Segoe UI", 20, "bold"),
+                     text_color="#ffffff").pack(side="left")
+        names = ctk.CTkFrame(header, fg_color="transparent")
+        names.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        ctk.CTkLabel(names, text=self._display_name(package), font=("Segoe UI", 13, "bold"), text_color=self.colors["text"],
+                     wraplength=220, justify="left", anchor="w").pack(fill="x")
+        ctk.CTkLabel(names, text=package, font=("Segoe UI", 9), text_color=self.colors["muted"], wraplength=220,
+                     justify="left", anchor="w").pack(fill="x")
+        level = assessment.get("level", "baixo")
+        badge = assessment.get("level_text", "Sem análise")
+        if level in ("alto", "suspeito", "baixo"):
+            badge += " · pontuação {}".format(assessment.get("score", 0))
+        ctk.CTkLabel(panel, text="  " + badge, fg_color=self.LEVEL_COLORS.get(level, "#4b5563"), corner_radius=8,
+                     text_color="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x", padx=12, pady=(4, 10))
+        if package not in self.app_labels:
+            reason = self.label_failures.get(package)
+            text("Nome estimado pelo pacote." + (" Motivo: " + reason if reason else ""), 9, "#fbbf24")
+        details = assessment.get("details") or []
+        text("Por que", 11, bold=True, pady=(4, 2))
+        if details:
+            for line in details:
+                text("• " + line, 10, self.colors["muted"], pady=(0, 3))
+        else:
+            text("Nenhum sinal de adware encontrado.", 10, self.colors["muted"])
+        text("Informações", 11, bold=True, pady=(10, 2))
+        first_install = assessment.get("first_install")
+        info = [
+            ("Origem", assessment.get("origin", "—")),
+            ("Instalado em", first_install.strftime("%d/%m/%Y %H:%M") if first_install else "—"),
+            ("Uso em primeiro plano", self._format_usage(metrics["usage"]) if metrics.get("usage") is not None else "—"),
+            ("Notificações ativas", str(metrics["notifications"]) if metrics.get("notifications") is not None else "—"),
+            ("Bateria estimada", (self._format_battery(metrics["battery"]) + " mAh") if metrics.get("battery") is not None else "—"),
+        ]
+        for label, value in info:
+            row = ctk.CTkFrame(panel, fg_color="transparent")
+            row.pack(fill="x", padx=12, pady=1)
+            ctk.CTkLabel(row, text=label, font=("Segoe UI", 9), text_color=self.colors["muted"], anchor="w").pack(side="left")
+            ctk.CTkLabel(row, text=value, font=("Segoe UI", 9, "bold"), text_color=self.colors["text"], anchor="e").pack(side="right")
+        ctk.CTkButton(panel, text="Remover este app", command=lambda: self._remove_with_confirmation([package]), height=34,
+                      corner_radius=10, fg_color=self.colors["danger"], hover_color="#b91c1c", text_color="#ffffff",
+                      font=("Segoe UI", 10, "bold")).pack(fill="x", padx=12, pady=(14, 12))
+
+    def _remove_with_confirmation(self, packages):
+        if not self.access_token:
+            messagebox.showinfo("Acesso necessário", "Entre na plataforma para validar o módulo.", parent=self.root)
+            return
+        if self.confirm_removal(packages):
+            self._remove_packages(packages)
+
     def _packages_loaded(self, scan_result, error):
         if error:
             self._finish_scan_progress()
@@ -1890,51 +2338,44 @@ class AndroidCleaner:
             return
         packages = scan_result["packages"]
         self.app_labels = scan_result["labels"]
-        self.app_risks = scan_result.get("risks", {})
-        metrics = scan_result["metrics"]
-        available = scan_result["available"]
-        self.app_list.delete(*self.app_list.get_children())
-        for package in rank_packages(packages, metrics, available):
-            app_metrics = metrics[package]
-            usage = app_metrics["usage"]
-            notifications = app_metrics["notifications"]
-            battery = app_metrics["battery"]
-            risk, _signals = self.app_risks.get(
-                package,
-                assess_adware_risk(None),
-            )
-            values = (
-                self._format_usage(usage) if usage is not None else "N/D",
-                str(notifications) if notifications is not None else "N/D",
-                self._format_battery(battery) if battery is not None else "N/D",
-                risk,
-            )
-            self.app_list.insert(
-                "",
-                "end",
-                iid=package,
-                text=self.app_labels.get(package, package),
-                image=self.app_icons.get(package, ""),
-                values=values,
-                tags=("adware_suspect",)
-                if risk == "Sinais combinados — revisar"
-                else (),
-            )
-        self.app_count.set("{} aplicativo(s)".format(len(packages)))
+        self.app_metrics = scan_result["metrics"]
+        self.label_failures = scan_result.get("label_failures", {})
+        self.app_assessments = scan_result.get("assessments") or {
+            package: assess_app({"package": package, "label": self.app_labels.get(package, "")}) for package in packages
+        }
+        self.all_packages = sort_assessed(packages, self.app_assessments, self.app_labels)
+        if scan_result.get("safe_mode"):
+            self.safe_mode_banner.grid()
+        else:
+            self.safe_mode_banner.grid_remove()
+        counts = self._filter_counts()
+        # Sem nada para revisar, mostra a lista inteira
+        self.filter_mode = "suspeitos" if counts["suspeitos"] else "todos"
+        self._update_filter_labels()
+        self._render_app_list()
+        self._show_app_details()
         self._finish_scan_progress()
+
+        high = sum(1 for package in packages if self.app_assessments[package]["level"] == "alto")
         if not packages:
             self.status.set("Nenhum app de usuário encontrado.")
-        elif scan_result["warnings"]:
-            self.status.set(
-                "{} apps; ordem combinada considera apenas métricas disponíveis. N/D indica dado não fornecido. "
-                "Avisos: {}".format(len(packages), " ".join(scan_result["warnings"]))
-            )
         else:
-            self.status.set(
-                "{} apps ordenados por destaque relativo em uso, notificações ativas e bateria estimada. "
-                "As notificações são as ativas agora; a lista não é um diagnóstico de malware.".format(len(packages))
+            suspect = sum(1 for package in packages if self.app_assessments[package]["level"] == "suspeito")
+            summary = "{} apps analisados: {} de alto risco, {} suspeito(s), {} confiável(is) ou de fábrica.".format(
+                len(packages), high, suspect, counts["confiaveis"]
             )
-        matches = clean_named_packages(packages, self.app_labels)
+            if self.label_failures:
+                summary += " {} app(s) com nome estimado (clique para ver o motivo).".format(len(self.label_failures))
+            if scan_result["warnings"]:
+                summary += " Avisos: " + " ".join(scan_result["warnings"])
+            self.status.set(summary)
+
+        # Apps com "clean" no nome são removidos sozinhos, menos os confiáveis e os de fábrica
+        matches = [
+            package
+            for package in clean_named_packages(packages, self.app_labels)
+            if self.app_assessments[package]["level"] not in ("confiavel", "fabrica")
+        ]
         if matches:
             self.status.set(
                 "{} app(s) com 'clean' no nome serão desinstalados automaticamente.".format(len(matches))
@@ -1954,41 +2395,51 @@ class AndroidCleaner:
         return "{:.1f}".format(milliamp_hours).replace(".", ",")
 
     def select_all(self):
-        self.app_list.selection_set(self.app_list.get_children())
+        """Seleciona os apps de alto risco que estão na lista."""
+        high = [
+            package
+            for package in self.app_list.get_children()
+            if self.app_assessments.get(package, {}).get("level") == "alto"
+        ]
+        if not high:
+            messagebox.showinfo("Selecionar", "Nenhum app de alto risco na lista atual.", parent=self.root)
+            return
+        self.app_list.selection_set(high)
 
     def clear_selection(self):
         self.app_list.selection_remove(self.app_list.selection())
 
     def show_risk_details(self):
-        selected = list(self.app_list.selection())
-        if len(selected) != 1:
-            messagebox.showinfo(
-                "Sinais de risco",
-                "Selecione exatamente um aplicativo para ver os sinais encontrados.",
-                parent=self.root,
-            )
-            return
+        self._show_app_details()
 
-        package = selected[0]
-        risk, signals = self.app_risks.get(package, assess_adware_risk(None))
-        details = "{}\nPacote: {}\nResultado: {}".format(
-            self.app_labels.get(package, package),
-            package,
-            risk,
-        )
-        if signals:
-            details += "\n\n" + "\n".join("- " + signal for signal in signals)
-        elif risk.startswith("Sem sinais"):
-            details += "\n\nNenhuma das permissões observadas nesta triagem foi encontrada."
-        else:
-            details += "\n\nNão foi possível obter permissões suficientes para a triagem."
-        details += (
-            "\n\nA análise é local e considera apenas permissões declaradas no APK. "
-            "Permissões comuns isoladas não bastam para destacar um app em vermelho; "
-            "apps identificados como sistema recebem análise conservadora. Isso não "
-            "confirma adware nem substitui o Play Protect ou uma análise especializada."
-        )
-        messagebox.showinfo("Sinais de risco — triagem local", details, parent=self.root)
+    def reboot_device(self):
+        """Reinicia o celular (sai do Modo de segurança depois da limpeza)."""
+        serial = self._selected_serial()
+        if not serial or self.devices.get(serial) != "device":
+            messagebox.showinfo("Nenhum celular", "Conecte e autorize um celular primeiro.", parent=self.root)
+            return
+        if not messagebox.askyesno(
+            "Reiniciar celular",
+            "Reiniciar o celular agora? Se ele estiver em Modo de segurança, volta ao modo normal. Nenhum dado é apagado.",
+            parent=self.root,
+        ):
+            return
+        adb_path = self.adb_path.get().strip()
+
+        def work():
+            result = run_adb(adb_path, ["-s", serial, "reboot"], timeout=30)
+            if result.returncode != 0:
+                raise RuntimeError((result.stderr or result.stdout).strip() or "O celular não aceitou o comando.")
+            return True
+
+        def done(_result, error):
+            if error:
+                self.status.set(error)
+                messagebox.showerror("Reiniciar celular", error, parent=self.root)
+            else:
+                self.status.set("Celular reiniciando. Lembre de desligar a Depuração USB nas Opções do desenvolvedor depois da limpeza.")
+
+        self._start_task("Reiniciando o celular...", work, done)
 
     def remove_selected(self):
         if not self.access_token:
@@ -2010,7 +2461,7 @@ class AndroidCleaner:
             return
 
         adb_path = self.adb_path.get().strip()
-        serial = self.device.get().strip()
+        serial = self._selected_serial()
         server = self.server.get().strip()
         token = self.access_token
         device_id = self.device_id

@@ -11,9 +11,47 @@
 
             $session = new Session();
             $data['sessions'] = $session->getByUser(Access::userId());
+            $data['mySignature'] = $user->signatureOf(Access::userId());
+            if(empty($_SESSION['signature_csrf'])){
+                $_SESSION['signature_csrf'] = bin2hex(random_bytes(16));
+            }
+            $data['signatureCsrf'] = $_SESSION['signature_csrf'];
 
             $data['title'] = "Configurações - ".APP_NAME;
             $this->loadView("config/config_account", $data);
+        }
+
+        // Assinatura do técnico: desenhada uma vez, usada para assinar as O.S depois do cliente
+        public function salvarAssinatura(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            $back = "/configuracoes#minha-assinatura";
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || empty($_POST['csrf_token']) || empty($_SESSION['signature_csrf']) || !hash_equals($_SESSION['signature_csrf'], (string) $_POST['csrf_token'])){
+                $this->flash("error", "O formulário expirou. Tente de novo.", $back);
+            }
+
+            $user = new User();
+            if(!empty($_POST['remove'])){
+                $user->saveSignature(Access::userId(), null);
+                Audit::log("assinatura_tecnico", null, "Removeu a assinatura cadastrada");
+                $this->flash("success", "Assinatura removida.", $back);
+            }
+
+            $image = (string) ($_POST['signature'] ?? "");
+            $binary = preg_match('#^data:image/png;base64,[A-Za-z0-9+/=]+$#', $image) && strlen($image) <= 400000 ? base64_decode(substr($image, 22), true) : false;
+            $info = $binary ? @getimagesizefromstring($binary) : false;
+            if(!$info || $info[2] !== IMAGETYPE_PNG){
+                $this->flash("error", "Desenhe a sua assinatura no quadro.", $back);
+            }
+            if(empty($_POST['agree'])){
+                $this->flash("error", "Marque que autoriza o uso da assinatura nas O.S.", $back);
+            }
+
+            $user->saveSignature(Access::userId(), $image);
+            Audit::log("assinatura_tecnico", null, "Cadastrou a assinatura para as O.S");
+            $this->flash("success", "Assinatura salva. Ela será usada quando você assinar as O.S como técnico.", $back);
         }
 
         public function updateUser(){
@@ -256,6 +294,129 @@
                 "title" => "Módulos - ".APP_NAME
             ];
             $this->loadView("config/config_modules", $data);
+        }
+
+        // ---------- App de remoção de vírus (página da loja, só com o módulo ativo) ----------
+
+        public function antivirus(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            Access::require("config_loja", "/configuracoes");
+            Module::require("antivirus");
+
+            $sub = new Subscription();
+            $modules = $sub->storeModules($_SESSION['id']);
+            $data['module'] = isset($modules['antivirus']) ? $modules['antivirus'] : null;
+            $data['isAdmin'] = Subscription::isAdminStore($_SESSION['id']);
+
+            // Computador vinculado e validade do acesso do app (dados da conta da loja)
+            $data['device'] = null;
+            if(class_exists("ModuleAccess")){
+                foreach((new ModuleAccess())->usersWithAndroidAccess() as $row){
+                    if((int) $row['id'] === (int) $_SESSION['id']){ $data['device'] = $row; break; }
+                }
+            }
+            // O app entra com a conta do dono da loja
+            $data['login'] = $data['device'] ? (string) $data['device']['user'] : "";
+            $data['swapRequested'] = Setting::get("antivirus_swap_requested");
+            $installer = self::antivirusFile();
+            $link = Setting::get("antivirus_download_url", 0);
+            $data['installer'] = is_file($installer)
+                ? ["size" => filesize($installer), "date" => filemtime($installer)]
+                : ($link !== "" ? ["link" => true] : null);
+            if(empty($_SESSION['antivirus_csrf'])){
+                $_SESSION['antivirus_csrf'] = bin2hex(random_bytes(16));
+            }
+            $data['csrfToken'] = $_SESSION['antivirus_csrf'];
+            $data['title'] = "Remoção de vírus - ".APP_NAME;
+            $this->loadView("config/config_antivirus", $data);
+        }
+
+        // Instalador do app (Windows). Fica fora do acesso direto pela web: só baixa quem tem o módulo ativo.
+        public static function antivirusFile(){
+            return dirname(__DIR__).DIRECTORY_SEPARATOR."android-cleaner".DIRECTORY_SEPARATOR."dist".DIRECTORY_SEPARATOR."AssistenteLimpezaAndroid.exe";
+        }
+
+        public function baixarAntivirus(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            Access::require("config_loja", "/configuracoes");
+            Module::require("antivirus");
+
+            $file = self::antivirusFile();
+            if(!is_file($file)){
+                // Instalador guardado fora (Google Drive etc.): o link só é entregue a quem tem o módulo
+                $link = Setting::get("antivirus_download_url", 0);
+                if($link === "" || stripos($link, "https://") !== 0){
+                    $this->flash("error", "O instalador do app ainda não está disponível. Fale com o suporte.", "/configuracoes/antivirus");
+                }
+                Audit::log("config_salva", null, "Baixou o instalador do app de remoção de vírus");
+                header("Location: ".$link);
+                exit();
+            }
+
+            Audit::log("config_salva", null, "Baixou o instalador do app de remoção de vírus");
+
+            @set_time_limit(0);
+            while(ob_get_level() > 0){
+                ob_end_clean();
+            }
+            header("Content-Type: application/octet-stream");
+            header("Content-Disposition: attachment; filename=\"AssistenteLimpezaAndroid.exe\"");
+            header("Content-Length: ".filesize($file));
+            header("X-Content-Type-Options: nosniff");
+            header("Cache-Control: private, no-store");
+            readfile($file);
+            exit();
+        }
+
+        // A loja pede a troca do computador; quem libera é o administrador
+        public function pedirTrocaComputador(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            Access::require("config_loja", "/configuracoes");
+            Module::require("antivirus");
+
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || empty($_POST['csrf_token']) || empty($_SESSION['antivirus_csrf']) || !hash_equals($_SESSION['antivirus_csrf'], (string) $_POST['csrf_token'])){
+                $this->flash("error", "O formulário expirou. Tente de novo.", "/configuracoes/antivirus");
+            }
+
+            $last = Setting::get("antivirus_swap_requested");
+            if($last && strtotime($last) > strtotime("-1 hour")){
+                $this->flash("error", "Pedido já enviado às ".date("H:i", strtotime($last)).". Aguarde a liberação.", "/configuracoes/antivirus");
+            }
+
+            $reason = mb_substr(trim(preg_replace("/\s+/", " ", (string) ($_POST['reason'] ?? ""))), 0, 150);
+            (new Setting())->save($_SESSION['id'], ["antivirus_swap_requested" => date("Y-m-d H:i:s")]);
+            AdminNotice::send($_SESSION['id'], "antivirus", "troca_pc", "Pediu para TROCAR O COMPUTADOR do app de remoção de vírus".($reason !== "" ? " · motivo: ".$reason : "")." · libere em Administração > Lojas");
+            $this->flash("success", "Pedido enviado. Assim que o computador for liberado, é só entrar no app no computador novo.", "/configuracoes/antivirus");
+        }
+
+        // A loja desiste da troca do computador
+        public function cancelarTrocaComputador(){
+            if(!$this->validLogin()){
+                header("Location: /login");
+                exit();
+            }
+            Access::require("config_loja", "/configuracoes");
+            Module::require("antivirus");
+
+            if($_SERVER['REQUEST_METHOD'] !== "POST" || empty($_POST['csrf_token']) || empty($_SESSION['antivirus_csrf']) || !hash_equals($_SESSION['antivirus_csrf'], (string) $_POST['csrf_token'])){
+                $this->flash("error", "O formulário expirou. Tente de novo.", "/configuracoes/antivirus");
+            }
+            if(!Setting::get("antivirus_swap_requested")){
+                $this->flash("error", "Não há pedido de troca em aberto.", "/configuracoes/antivirus");
+            }
+
+            (new Setting())->save($_SESSION['id'], ["antivirus_swap_requested" => ""]);
+            AdminNotice::send($_SESSION['id'], "antivirus", "troca_pc", "Cancelou o pedido de troca do computador do app de remoção de vírus");
+            $this->flash("success", "Pedido de troca cancelado. O app continua no computador atual.", "/configuracoes/antivirus");
         }
 
         public function salvarModuloAndroid(){
@@ -618,6 +779,12 @@
                 exit();
             }
 
+            // Configurações de módulo só existem com o módulo ativo
+            $sectionModules = ["mensagens" => "whatsapp", "pagamentos" => "financeiro"];
+            if(isset($sectionModules[$name])){
+                Module::require($sectionModules[$name]);
+            }
+
             $setting = new Setting();
             $data['store'] = $setting->getAll($_SESSION['id']);
             $data['title'] = $title." - ".APP_NAME;
@@ -633,6 +800,11 @@
 
             Access::require("config_loja", "/configuracoes");
 
+            $sectionModules = ["mensagens" => "whatsapp", "pagamentos" => "financeiro"];
+            if(isset($sectionModules[$section])){
+                Module::require($sectionModules[$section]);
+            }
+
             $sections = [
                 "os" => [
                     "text" => ["warranty_text"],
@@ -640,7 +812,7 @@
                     "toggle" => ["budget_default"]
                 ],
                 "mensagens" => [
-                    "text" => array_merge(array_map(function($status){ return "msg_".$status; }, array_keys(ORDER_STATUS)), ["msg_alteracao", "msg_via"]),
+                    "text" => array_merge(array_map(function($status){ return "msg_".$status; }, array_keys(ORDER_STATUS)), ["msg_alteracao", "msg_via", "msg_parceria_reserva", "msg_parceria_cancelada", "msg_parceria_baixa"]),
                     "number" => [],
                     "toggle" => []
                 ],
@@ -932,11 +1104,14 @@
             header("Content-Type: application/json; charset=utf-8");
 
             if(!$this->validLogin()){
-                echo json_encode(["ok" => false, "offline" => true]);
+                echo json_encode(["ok" => false, "offline" => true, "error" => "Sua sessão expirou. Entre de novo no sistema."]);
                 exit();
             }
 
-            Module::require("whatsapp");
+            if(!Module::has("whatsapp")){
+                echo json_encode(["ok" => false, "status" => "erro", "error" => "O módulo WhatsApp automático não está ativo nesta loja."]);
+                exit();
+            }
 
             $status = WhatsApp::status($_SESSION['id']);
 

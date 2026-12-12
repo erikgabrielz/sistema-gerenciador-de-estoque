@@ -79,6 +79,9 @@
 
             $this->connect->exec("SET FOREIGN_KEY_CHECKS = 1");
 
+            foreach($this->skipped as $label => $n){
+                $this->warnings[] = $label.": ".$n." registro(s) ficaram de fora porque eram de algo que já tinha sido apagado antes do backup (por exemplo, pagamento de uma O.S excluída).";
+            }
             return ["counts" => array_filter($this->counts), "warnings" => array_values(array_unique($this->warnings))];
         }
 
@@ -224,22 +227,49 @@
 
         // ---------- Grava os dados do arquivo ----------
 
+        private $notNull = [];
+        private $skipped = [];
+
         private function columns($table){
             if(!isset($this->columns[$table])){
-                $this->columns[$table] = array_column($this->connect->query("SHOW COLUMNS FROM `".$table."`")->fetchAll(), "Field");
+                $rows = $this->connect->query("SHOW COLUMNS FROM `".$table."`")->fetchAll();
+                $this->columns[$table] = array_column($rows, "Field");
+                // Colunas que não aceitam vazio: true = sem valor padrão (o registro não entra), false = tem padrão
+                $this->notNull[$table] = [];
+                foreach($rows as $c){
+                    if($c['Null'] === "NO" && strpos((string) $c['Extra'], "auto_increment") === false){
+                        $this->notNull[$table][$c['Field']] = $c['Default'] === null;
+                    }
+                }
             }
             return $this->columns[$table];
         }
 
-        // Insere só as colunas que existem nesta versão do banco, sem o id antigo
-        private function insert($table, array $row, array $set = []){
+        // Monta os valores só com as colunas que existem nesta versão do banco, sem o id antigo.
+        // Devolve null quando falta algo obrigatório (ex.: pagamento de uma O.S que foi apagada).
+        private function values($table, array $row, array $set = []){
             $values = [];
             foreach(array_merge($row, $set) as $column => $value){
                 if($column !== "id" && in_array($column, $this->columns($table), true)){
                     $values[$column] = is_array($value) ? json_encode($value, JSON_UNESCAPED_UNICODE) : $value;
                 }
             }
+            foreach($values as $column => $value){
+                if($value === null && isset($this->notNull[$table][$column])){
+                    if($this->notNull[$table][$column]){
+                        return null;
+                    }
+                    unset($values[$column]); // usa o valor padrão da coluna
+                }
+            }
+            return $values;
+        }
 
+        private function insert($table, array $row, array $set = []){
+            $values = $this->values($table, $row, $set);
+            if($values === null){
+                return null;
+            }
             $sql = "INSERT INTO `".$table."` (`".implode("`, `", array_keys($values))."`) VALUES (".implode(", ", array_fill(0, count($values), "?")).")";
             $this->query($sql, array_values($values));
             return (int) $this->connect->lastInsertId();
@@ -252,6 +282,11 @@
         private function restoreTable($data, $key, $table, $mapName, $label, callable $set){
             foreach($this->rows($data, $key) as $row){
                 $new = $this->insert($table, $row, $set($row));
+                if($new === null){
+                    // Aponta para algo que não está no arquivo (O.S, venda ou caixa apagados): fica de fora
+                    $this->skipped[$label] = (isset($this->skipped[$label]) ? $this->skipped[$label] : 0) + 1;
+                    continue;
+                }
                 if($mapName){
                     $this->maps[$mapName][(string) $row['id']] = $new;
                 }

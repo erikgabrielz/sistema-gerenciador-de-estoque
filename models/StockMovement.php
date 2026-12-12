@@ -11,6 +11,7 @@
             "venda" => "Venda",
             "venda_cancelada" => "Venda cancelada (volta)",
             "uso_os" => "Usado em O.S",
+            "uso_parceiro" => "Usado por parceiro em O.S",
             "ajuste" => "Ajuste manual",
             "transferencia_saida" => "Transferido para outra filial",
             "transferencia_entrada" => "Recebido de outra filial"
@@ -43,7 +44,7 @@
         }
 
         // $quantity: positivo entra, negativo sai. O saldo é lido do estoque depois da mudança.
-        public static function log($stockId, $type, $quantity, $ref = "", $note = "", $unitCost = null){
+        public static function log($stockId, $type, $quantity, $ref = "", $note = "", $unitCost = null, $store = null){
             try{
                 $model = new StockMovement();
                 $row = $model->connect->prepare("SELECT quantity, branch_id FROM stock WHERE id = :id");
@@ -56,7 +57,7 @@
                     VALUES (:store, :stock, :type, :qty, :balance, :cost, :ref, :note, :user, :branch)
                 ");
                 $sql->execute([
-                    ":store" => (int) ($_SESSION['id'] ?? 0), ":stock" => (int) $stockId, ":type" => $type, ":qty" => (int) $quantity,
+                    ":store" => (int) ($store ?: ($_SESSION['id'] ?? 0)), ":stock" => (int) $stockId, ":type" => $type, ":qty" => (int) $quantity,
                     ":balance" => $balance === false ? null : (int) $balance, ":cost" => $unitCost, ":ref" => mb_substr($ref, 0, 40),
                     ":note" => mb_substr($note, 0, 200), ":user" => Access::userId(), ":branch" => $row ? $row['branch_id'] : null
                 ]);

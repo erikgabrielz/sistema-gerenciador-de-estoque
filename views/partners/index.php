@@ -18,6 +18,7 @@
         $html .= '<div class="partner-options">';
         $html .= '<label><input type="checkbox" name="show_quantity" value="1" '.(!$p || (int) $p['show_quantity'] ? "checked" : "").' /> Mostrar quantidade</label>';
         $html .= '<label><input type="checkbox" name="show_price" value="1" '.(!$p || (int) $p['show_price'] ? "checked" : "").' /> Mostrar preço de venda</label>';
+        $html .= '<label><input type="checkbox" name="allow_use" value="1" '.($p && (int) $p['allow_use'] ? "checked" : "").' /> Permitir usar as peças nas O.S dele (baixa no meu estoque ao concluir, pelo preço de venda)</label>';
         $html .= '</div>';
         return $html;
     };
@@ -90,7 +91,7 @@
                             <div class="team-info">
                                 <strong><?php echo $e($p['store_name'] ?: "Empresa #".$p['partner_store']); ?> <?php echo $p['status'] == "ativa" ? '<span class="tag tag-ok">acesso liberado</span>' : '<span class="tag">acesso cortado</span>'; ?></strong>
                                 <small>Desde <?php echo date("d/m/Y", strtotime($p['created'])); ?> · <?php echo (int) $p['views']; ?> consulta(s)<?php echo $p['last_view'] ? " · última em ".date("d/m/Y H:i", strtotime($p['last_view'])) : ""; ?></small>
-                                <small><?php echo (int) $p['show_quantity'] ? "vê quantidade" : "não vê quantidade"; ?> · <?php echo (int) $p['show_price'] ? "vê preço de venda" : "não vê preço"; ?><?php echo $p['branches'] ? " · filiais selecionadas" : ""; ?></small>
+                                <small><?php echo (int) $p['show_quantity'] ? "vê quantidade" : "não vê quantidade"; ?> · <?php echo (int) $p['show_price'] ? "vê preço de venda" : "não vê preço"; ?><?php echo $p['branches'] ? " · filiais selecionadas" : ""; ?><?php echo (int) $p['allow_use'] ? " · <strong>pode usar peças nas O.S</strong>" : ""; ?></small>
                             </div>
                             <?php if($p['status'] == "ativa"): ?><span class="link-button">editar</span><?php endif; ?>
                         </summary>
@@ -109,6 +110,30 @@
             <p class="form-hint">Para liberar de novo uma empresa que teve o acesso cortado, use o código dela no formulário acima.</p>
         <?php endif; ?>
     </article>
+
+    <?php if(!empty($usedByPartners)): ?>
+        <article class="settings-card">
+            <h2>Peças suas usadas por parceiros</h2>
+            <p class="form-hint">Peças do seu estoque que parceiros colocaram nas O.S deles. A baixa no seu estoque acontece quando a O.S deles é concluída. Valor = seu preço de venda.</p>
+            <div class="report-table">
+                <table>
+                    <thead><tr><th>Empresa</th><th>Peça</th><th>Qtd.</th><th>Valor</th><th>Situação</th></tr></thead>
+                    <tbody>
+                        <?php foreach($usedByPartners as $u): ?>
+                            <?php $done = in_array($u['status'], ["concluida", "entregue"]); ?>
+                            <tr>
+                                <td><?php echo $e($u['partner_name'] ?: "Empresa #".$u['partner_store']); ?><small>O.S #<?php echo (int) $u['order_id']; ?></small></td>
+                                <td><?php echo $e($u['description']); ?></td>
+                                <td><?php echo (int) $u['quantity']; ?></td>
+                                <td>R$ <?php echo number_format((float) $u['cost'] * (int) $u['quantity'], 2, ",", "."); ?></td>
+                                <td><?php echo $done ? '<span class="tag tag-ok">baixada '.($u['finished_at'] ? date("d/m/Y", strtotime($u['finished_at'])) : "").'</span>' : ($u['status'] == "cancelada" ? '<span class="tag">O.S cancelada</span>' : '<span class="tag tag-warn">reservada na O.S</span>'); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </article>
+    <?php endif; ?>
 <?php elseif(empty($received)): ?>
     <article class="settings-card"><p class="form-hint">Nenhuma empresa liberou o estoque para a sua loja ainda. O dono da loja gerencia as parcerias.</p></article>
 <?php endif; ?>

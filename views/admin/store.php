@@ -39,7 +39,7 @@
                         $on = in_array($m['state'], ["ativo", "cortesia", "teste"]);
                         $label = ["ativo" => "Ativo", "cortesia" => "Cortesia", "teste" => "Em teste até ".($m['trial_until'] ? date("d/m/Y", strtotime($m['trial_until'])) : ""), "teste_acabou" => "Teste acabou", "bloqueado" => "Bloqueado (fatura vencida)", "cancelado" => "Desativado", "inativo" => "Não contratado"][$m['state']] ?? $m['state'];
                     ?>
-                    <div class="admin-module-card <?php echo $on ? "on" : "off"; ?>">
+                    <div class="admin-module-card <?php echo $on ? "on" : "off"; ?>"<?php echo $key == "antivirus" ? ' id="app-antivirus"' : ""; ?>>
                         <div class="admin-module-head">
                             <strong><?php echo $e($m['name']); ?></strong>
                             <span class="tag <?php echo $on ? "tag-ok" : ($m['state'] == "bloqueado" || $m['state'] == "teste_acabou" ? "tag-late" : ""); ?>"><?php echo $e($label); ?></span>
@@ -54,7 +54,21 @@
                                 <?php else: ?>
                                     Nenhum computador vinculado ainda.
                                 <?php endif; ?>
+                                <?php $swap = Setting::get("antivirus_swap_requested", (int) $s['id']); ?>
+                                <?php if($swap): ?><br><span class="tag tag-warn">Loja pediu troca de computador em <?php echo date("d/m H:i", strtotime($swap)); ?></span><?php endif; ?>
                             </small>
+                            <?php if(!empty($device['device_name'])): ?>
+                                <form method="POST" action="/admin/liberarComputador/<?php echo (int) $s['id']; ?>" class="admin-device-release" onsubmit="return confirm('Desvincular o computador <?php echo $e(addslashes($device['device_name'])); ?>? A loja poderá liberar o app em outro PC. A licença que já está nesse computador para de valer quando vencer (até 7 dias).')">
+                                    <?php echo $csrf; ?>
+                                    <button class="button <?php echo $swap ? "button-primary" : "button-secondary"; ?>" type="submit"><?php echo $swap ? "Liberar troca de computador" : "Desvincular computador"; ?></button>
+                                </form>
+                            <?php endif; ?>
+                            <?php if($swap): ?>
+                                <form method="POST" action="/admin/recusarTroca/<?php echo (int) $s['id']; ?>" class="admin-device-release" onsubmit="return confirm('Recusar o pedido de troca? O computador atual continua vinculado.')">
+                                    <?php echo $csrf; ?>
+                                    <button class="button button-secondary" type="submit">Recusar pedido de troca</button>
+                                </form>
+                            <?php endif; ?>
                         <?php endif; ?>
 
                         <?php if($m['requested'] && (int) $s['level'] !== 1): ?>
@@ -100,11 +114,6 @@
                                         <input class="input input-date until" type="date" name="until" value="<?php echo date("Y-m-d", strtotime("+14 days")); ?>" hidden />
                                         <button class="button button-secondary" type="submit">Aplicar</button>
                                     </form>
-                                    <?php if($key == "antivirus" && !empty($device['device_name'])): ?>
-                                        <form method="POST" action="/admin/liberarComputador/<?php echo (int) $s['id']; ?>" onsubmit="return confirm('Desvincular o computador? A loja vai poder entrar no app em outro PC.')">
-                                            <?php echo $csrf; ?><button class="button button-secondary" type="submit">Desvincular computador</button>
-                                        </form>
-                                    <?php endif; ?>
                                 </details>
                             </div>
                         <?php endif; ?>

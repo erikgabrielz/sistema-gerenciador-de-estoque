@@ -123,6 +123,14 @@
 
             Audit::log("login", null, "", $store, (int) $user['id']);
 
+            // Veio do app de remoção de vírus: volta para a tela de liberação do computador
+            $next = isset($_SESSION['after_login']) ? (string) $_SESSION['after_login'] : "";
+            unset($_SESSION['after_login']);
+            if(preg_match('#^/desktop/autorizar\?[A-Za-z0-9=&%._+-]+$#', $next)){
+                header("Location: ".$next);
+                exit();
+            }
+
             header("Location: /painel");
         }
 
@@ -155,4 +163,4 @@
         }
 
     }
-?>
+?>

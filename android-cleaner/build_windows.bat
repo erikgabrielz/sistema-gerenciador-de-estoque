@@ -32,8 +32,19 @@ if not exist "platform-tools\adb.exe" (
 powershell -NoProfile -ExecutionPolicy Bypass -File "prepare_aapt.ps1"
 if errorlevel 1 exit /b 1
 
+rem aapt2.exe (opcional) ajuda a ler nomes e icones de APKs mais novos
+set "AAPT2_ARG="
+if exist "tools\aapt2.exe" set "AAPT2_ARG=--add-binary tools\aapt2.exe;tools"
+
+%PYTHON% -m pytest -q test_android_cleaner.py test_adware_rules.py
+if errorlevel 1 (
+    echo Os testes falharam. Corrija antes de gerar o executavel.
+    exit /b 1
+)
+
 %PYTHON% -m PyInstaller --clean --noconfirm --onefile --windowed --name AssistenteLimpezaAndroid ^
     --collect-all customtkinter ^
+    --hidden-import adware_rules %AAPT2_ARG% ^
     --add-binary "platform-tools\adb.exe;platform-tools" ^
     --add-binary "platform-tools\AdbWinApi.dll;platform-tools" ^
     --add-binary "platform-tools\AdbWinUsbApi.dll;platform-tools" ^

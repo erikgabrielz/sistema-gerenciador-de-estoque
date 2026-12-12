@@ -20,7 +20,6 @@
         <a class="<?php echo $tab == "lojas" ? "active" : ""; ?>" href="/admin">Lojas</a>
         <a class="<?php echo $tab == "faturas" ? "active" : ""; ?>" href="/admin/faturas">Faturas</a>
         <a class="<?php echo $tab == "modulos" ? "active" : ""; ?>" href="/admin/modulos">Módulos e preços</a>
-        <a class="<?php echo $tab == "avisos" ? "active" : ""; ?>" href="/admin/avisos">Avisos<?php echo !empty($unreadNotices) ? " <span class=\"chip-count notice-count\">".(int) $unreadNotices."</span>" : ""; ?></a>
         <a class="<?php echo $tab == "config" ? "active" : ""; ?>" href="/admin/configuracoes">Configurações</a>
         <a href="/catalogo">Catálogo padrão</a>
     </nav>

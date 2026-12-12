@@ -15,7 +15,8 @@ function openOrderDetails(id) {
         cancelada: "Cancelada",
         garantia_coberta: "Análise: garantia coberta",
         garantia_negada: "Análise: garantia não cobre",
-        assinada: "O.S assinada pelo cliente"
+        assinada: "O.S assinada pelo cliente",
+        assinada_tecnico: "O.S assinada pelo técnico"
     };
 
     // Desenho pequeno do padrão de desbloqueio ("padrao:1-5-9")
@@ -173,6 +174,13 @@ function openOrderDetails(id) {
                             <p><strong class="text-ok">Assinada</strong> por ${escape(data.signature.name)} em ${dateTime(data.signature.created)}</p>
                             <p class="details-muted">IP ${escape(data.signature.ip)} &middot; código ${escape(data.signature.code)}</p>
                             ${data.signature.valid ? "" : `<p class="text-error">A O.S foi alterada depois da assinatura.</p>`}
+                            ${data.signature.tech ? `
+                                <div class="signature-preview"><img src="${data.signature.tech.image}" alt="Assinatura do técnico" /></div>
+                                <p><strong class="text-ok">Assinada pelo técnico</strong> ${escape(data.signature.tech.name)} em ${dateTime(data.signature.tech.signed_at)}</p>
+                            ` : (data.signature.can_tech_sign ? (data.signature.has_own_signature
+                                ? `<button type="button" class="button button-primary button-text" onclick="confirmAndGo({ title: 'Assinar como técnico', message: 'Assinar a O.S #${o.id} com a sua assinatura cadastrada?', confirmText: 'Assinar' }, '${BASE_URL}/servicos/assinarTecnico/${o.id}')">Assinar como técnico</button>`
+                                : `<p class="details-muted">Falta a assinatura do técnico. <a class="details-link" href="${BASE_URL}/configuracoes#minha-assinatura">Cadastre a sua assinatura</a> uma vez para assinar as O.S.</p>`)
+                              : `<p class="details-muted">Aguardando a assinatura do técnico responsável.</p>`)}
                             <div class="details-buttons">
                                 <a class="button button-secondary button-text" href="${BASE_URL}/acompanhar/os/${o.tracking_code}" target="_blank" rel="noopener">Ver via assinada</a>
                                 <button type="button" class="link-button details-link" onclick="confirmAndGo({ title: 'Remover assinatura', message: 'Apagar a assinatura do cliente desta O.S? Ele vai precisar assinar de novo.', confirmText: 'Remover', danger: true }, '${BASE_URL}/servicos/apagarAssinatura/${o.id}')">Remover assinatura</button>
@@ -205,7 +213,7 @@ function openOrderDetails(id) {
                     <section class="details-section">
                         <h4>Mensagens automáticas no WhatsApp</h4>
                         <ul class="details-history">
-                            ${data.whatsapp.map(item => `<li><span>${escape(ORDER_STATUS[item.status] || (item.status == "alteracao" ? "Alteração na O.S" : (item.status || "Teste")))} &middot; ${Number(item.ok) ? `<strong class="text-ok">enviada</strong>` : `<strong class="text-error" title="${escape(item.error)}">falhou</strong> <small>${escape(item.error)}</small>`}</span><small>${dateTime(item.created)}</small></li>`).join("")}
+                            ${data.whatsapp.map(item => `<li><span>${escape(ORDER_STATUS[item.status] || (item.status == "alteracao" ? "Alteração na O.S" : (item.status == "parceria" ? "Aviso à loja parceira (peça)" : (item.status || "Teste"))))} &middot; ${Number(item.ok) ? `<strong class="text-ok">enviada</strong>` : `<strong class="text-error" title="${escape(item.error)}">falhou</strong> <small>${escape(item.error)}</small>`}</span><small>${dateTime(item.created)}</small></li>`).join("")}
                         </ul>
                     </section>` : ""}
                 </div>

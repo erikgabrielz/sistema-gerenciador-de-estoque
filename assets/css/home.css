@@ -287,3 +287,17 @@
 #form-items .select2-container{
     width: 100% !important;
 }
+
+/* Itens do estoque de empresas parceiras (só consulta) */
+.stock-card.stock-partner{
+    border-left-color: #8b5cf6;
+    background-color: #1c1a24;
+}
+.tag.tag-partner{
+    background: rgba(139, 92, 246, .18);
+    color: #c4b5fd;
+    border: 1px solid rgba(139, 92, 246, .45);
+    font-weight: 600;
+}
+.chip-partner[hidden]{ display: none; }
+.chip-partner.active{ background: #8b5cf6; border-color: #8b5cf6; color: #fff; }

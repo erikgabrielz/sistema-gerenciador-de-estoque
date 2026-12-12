@@ -898,3 +898,6 @@
         align-items: center;
     }
 }
+
+/* Peça do estoque de um parceiro na O.S */
+.part-tag.part-partner{ color: #c4b5fd; }

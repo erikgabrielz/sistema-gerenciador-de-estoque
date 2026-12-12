@@ -2,7 +2,7 @@
     // Fuso horário do sistema (PHP e MySQL usam o mesmo, ver system/Model.php)
     date_default_timezone_set("America/Sao_Paulo");
 
-    define("ENVIRONMENT", "development_1");
+    define("ENVIRONMENT", "production");
     define("APP_NAME", "ManutençãoPro");
 
     //tables
@@ -73,10 +73,16 @@
         $config['dbuser'] = 'root';
         $config['dbpass'] = '';
     }elseif(ENVIRONMENT == 'production'){
-        define("BASE_URL", "https://estoque.unaux.com");
-        $config['dbname'] = 'ezyro_38718018_warehouse';
-        $config['host'] = 'sql210.ezyro.com';
-        $config['dbuser'] = 'ezyro_38718018';
-        $config['dbpass'] = 'f7817e91ff';
+        // define("BASE_URL", "https://estoque.unaux.com");
+        // $config['dbname'] = 'ezyro_38718018_warehouse';
+        // $config['host'] = 'sql210.ezyro.com';
+        // $config['dbuser'] = 'ezyro_38718018';
+        // $config['dbpass'] = 'f7817e91ff';
+
+        define("BASE_URL", "https://manutencaopro.unaux.com");
+        $config['dbname'] = 'ezyro_43676578_manutencaopro';
+        $config['host'] = 'sql200.ezyro.com';
+        $config['dbuser'] = 'ezyro_43676578';
+        $config['dbpass'] = '322f54fb1d2ddcb';
     }
 ?>

@@ -37,6 +37,8 @@
             "saas_whatsapp" => "",
             "saas_signup_open" => "1",
             "partner_code" => "",
+            "antivirus_swap_requested" => "",
+            "antivirus_download_url" => "",
             "saas_company_name" => "",
             "saas_company_doc" => "",
             "saas_company_email" => "",
@@ -56,6 +58,10 @@
             "msg_entregue" => "Olá {cliente}! Obrigado por confiar na {loja}. Qualquer coisa com o seu {aparelho}, é só chamar. Os detalhes do serviço ficam neste link: {link}",
             "msg_via" => "Olá {cliente}! Aqui está a sua via da O.S #{os} ({aparelho}). Confira os dados, assine pelo celular e, se quiser, salve em PDF: {link_via}",
             "msg_alteracao" => "Olá {cliente}! Atualizamos a O.S #{os} do seu {aparelho}:\n{alteracoes}\nAcompanhe por aqui: {link}",
+            // Avisos para a loja parceira quando uma peça do estoque dela é usada numa O.S
+            "msg_parceria_reserva" => "*Reserva de peça · O.S #{os}*\nOlá, {parceira}! A *{loja}* reservou peça(s) do seu estoque pela parceria no ManutençãoPro:\n\n{pecas}\nTotal: *{total}*\n\nAparelho: {aparelho}\nPrevisão de entrega da O.S: {prazo}\nReservado por: {responsavel}\nContato da {loja}: {contato}\n\nPor favor, separe a(s) peça(s) e combine a retirada ou entrega com a {loja}. A baixa no seu estoque é automática quando o serviço for concluído, e o valor entra em Contas a receber no seu financeiro.",
+            "msg_parceria_cancelada" => "*Reserva cancelada · O.S #{os}*\nOlá, {parceira}! A *{loja}* não vai mais usar esta(s) peça(s) do seu estoque:\n\n{pecas}\n\nAparelho: {aparelho}\nAlterado por: {responsavel}\nContato da {loja}: {contato}\n\nA(s) peça(s) pode(m) voltar para a venda normalmente. Nada foi baixado do seu estoque.",
+            "msg_parceria_baixa" => "*Peça usada · O.S #{os} concluída*\nOlá, {parceira}! A *{loja}* concluiu o serviço e a baixa destas peças foi feita no seu estoque:\n\n{pecas}\nTotal: *{total}*\n\nAparelho: {aparelho}\nConcluído por: {responsavel}\nContato da {loja}: {contato}\n\nO valor ficou em Contas a receber no seu financeiro.",
             "msg_cancelada" => "Olá {cliente}, o serviço do seu {aparelho} (O.S #{os}) foi cancelado. Qualquer dúvida, estamos à disposição.",
 
             // Impressão

@@ -93,5 +93,5 @@
         csrf: <?php echo json_encode($csrfToken); ?>
     };
 </script>
-<script src="<?php echo BASE_URL; ?>/assets/js/pdv.js"></script>
+<script src="<?php echo Asset::url("/assets/js/pdv.js"); ?>"></script>
 <?php require_once("views/footer.php"); ?>

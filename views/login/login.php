@@ -11,8 +11,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/variables.css">
-    <link rel="stylesheet" type="text/css" href="<?php echo BASE_URL; ?>/assets/css/login.css">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/variables.css"); ?>">
+    <link rel="stylesheet" type="text/css" href="<?php echo Asset::url("/assets/css/login.css"); ?>">
 </head>
 <body class="auth-body">
     <noscript><p class="auth-noscript">Você precisa habilitar o JavaScript para acessar o sistema.</p></noscript>
@@ -57,7 +57,7 @@
             <?php endif; ?>
         </section>
 
-        <p class="auth-footer">&copy; <?php echo date("Y")." ".APP_NAME; ?> · <a href="/termos">Termos</a> · <a href="/privacidade">Privacidade</a></p>
+        <p class="auth-footer">&copy; <?php echo date("Y")." ".APP_NAME; ?> · <a href="/ajuda">Manual</a> · <a href="/termos">Termos</a> · <a href="/privacidade">Privacidade</a></p>
     </main>
 
     <script>
@@ -73,7 +73,8 @@
             });
         });
     </script>
-    <script src="<?php echo BASE_URL; ?>/assets/js/ValidateInputs.js"></script>
-    <script src="<?php echo BASE_URL; ?>/assets/js/hideNotifications.js"></script>
+    <script src="<?php echo Asset::url("/assets/js/ValidateInputs.js"); ?>"></script>
+    <script src="<?php echo Asset::url("/assets/js/hideNotifications.js"); ?>"></script>
+<script src="<?php echo Asset::url("/assets/js/cookies.js"); ?>"></script>
 </body>
 </html>

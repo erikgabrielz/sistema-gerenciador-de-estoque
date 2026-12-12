@@ -52,6 +52,9 @@
                 <button type="button" class="chip" data-filter="low">Estoque baixo <span class="chip-count" id="count-low">0</span></button>
             <?php endif; ?>
             <button type="button" class="chip chip-late" data-filter="out">Esgotados <span class="chip-count" id="count-out">0</span></button>
+            <?php if($logged): ?>
+                <button type="button" class="chip chip-partner" data-filter="partner" hidden>De parceiros <span class="chip-count" id="count-partner">0</span></button>
+            <?php endif; ?>
         </div>
     </article>
 
@@ -63,13 +66,6 @@
         </div>
     </article>
 
-    <?php if($logged && $partnersCount > 0): ?>
-        <article class="partner-stock-section" id="partner-stock-section">
-            <h2>Estoque dos parceiros</h2>
-            <p class="subtitle-muted">Somente consulta. Esses itens não entram nas contagens nem podem ser vendidos ou alterados nesta tela.</p>
-            <div id="partner-stock-items"><p class="empty">Carregando estoques dos parceiros...</p></div>
-        </article>
-    <?php endif; ?>
 </section>
 
 <script>
